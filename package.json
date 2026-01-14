@@ -58,6 +58,7 @@
     "axe-core": "^4.8.0",
     "jest-axe": "^8.0.0",
     "@axe-core/react": "^4.8.0",
+    "identity-obj-proxy": "^3.0.0",
     "msw": "^2.0.0",
     "@faker-js/faker": "^8.0.0",
     "lighthouse": "^11.4.0",
