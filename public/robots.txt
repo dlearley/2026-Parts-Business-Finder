@@ -1,0 +1,12 @@
+# Robots.txt
+# Allow all crawlers
+
+User-agent: *
+Allow: /
+
+# Disallow admin areas
+Disallow: /admin/
+Disallow: /api/cache/
+
+# Sitemap
+Sitemap: https://example.com/sitemap.xml
