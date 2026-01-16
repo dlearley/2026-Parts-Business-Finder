@@ -1,0 +1,40 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+# Get the commit message
+COMMIT_MSG=$(cat "$1")
+
+# Check for conventional commit format
+# Format: <type>[optional scope]: <description>
+# Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert, init, phase
+PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|init|phase)(\(.+\))?: .{1,50}'
+
+if ! echo "$COMMIT_MSG" | grep -qE "$PATTERN"; then
+  echo "❌ Invalid commit message format!"
+  echo ""
+  echo "Your commit message should follow the conventional commits format:"
+  echo "<type>[optional scope]: <description>"
+  echo ""
+  echo "Example: feat(auth): add user registration endpoint"
+  echo ""
+  echo "Allowed types:"
+  echo "  feat:     A new feature"
+  echo "  fix:      A bug fix"
+  echo "  docs:     Documentation changes"
+  echo "  style:    Code style changes (formatting, etc.)"
+  echo "  refactor: Code refactoring"
+  echo "  perf:     Performance improvements"
+  echo "  test:     Adding or updating tests"
+  echo "  build:    Build system changes"
+  echo "  ci:       CI/CD changes"
+  echo "  chore:    Maintenance tasks"
+  echo "  revert:   Reverting previous commits"
+  echo "  init:     Initial setup (Phase 0)"
+  echo "  phase:    Phase-related changes"
+  echo ""
+  echo "Current commit message:"
+  echo "$COMMIT_MSG"
+  exit 1
+fi
+
+echo "✅ Commit message format is valid!"
