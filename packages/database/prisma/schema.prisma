@@ -1,0 +1,282 @@
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../node_modules/@prisma/client"
+  binaryTargets = ["native", "linux-musl", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Core Models
+model Organization {
+  id     String @id @default(cuid())
+  name   String
+  domain String?
+
+  users         User[]
+  apiKeys       ApiKey[]
+  role          Role[]
+  parts         Part[]
+  businesses    Business[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  @@index([domain])
+}
+
+model Role {
+  id   String @id @default(cuid())
+  name String @unique
+
+  description String?
+  permissions String[] // Array of permission names
+
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  users User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+model User {
+  id          String  @id @default(cuid())
+  email       String  @unique
+  firstName   String?
+  lastName    String?
+  isEmailVerified Boolean @default(false)
+  isActive    Boolean @default(true)
+
+  // Password Security
+  passwordHash        String
+  passwordChangedAt   DateTime?
+  passwordExpiresAt   DateTime?
+  previousPasswords   String[] @default([]) // Array of previously used password hashes (JSON)
+  failedLoginAttempts Int      @default(0)
+  lastLoginAt         DateTime?
+  accountLockedUntil  DateTime?
+
+  // Relationships
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  roles          Role[]
+
+  // User generated content
+  apiKeys           ApiKey[]
+  securityAuditLogs SecurityAuditLog[]
+  loginAttempts     LoginAttempt[]
+  userSessions      UserSession[]
+  createdParts      Part[]       @relation("PartCreator")
+  updatedParts      Part[]      @relation("PartUpdater")
+  businesses        Business[]   @relation("UserCreator")
+  updatedBusinesses Business[]  @relation("BusinessUpdater")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  // Indexes
+  @@index([email])
+  @@index([organizationId])
+  @@index([failedLoginAttempts])
+  @@index([accountLockedUntil])
+}
+
+// Authentication & Security Models
+model ApiKey {
+  id              String   @id @default(cuid())
+  name            String
+  keyHash         String   @unique // Store hashed version, never plain text
+  keyPrefix       String   // First 8 chars for identification
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy       String
+
+  lastUsedAt      DateTime?
+  expiresAt       DateTime?
+  scopes          String[] @default([]) // Array of allowed operations
+  rateLimitPerMinute Int @default(1000)
+
+  createdAt       DateTime @default(now())
+  revokedAt       DateTime?
+  revokedBy       String?
+
+  // Usage
+  usage ApiKeyUsage[]
+
+  @@index([keyPrefix])
+  @@index([organizationId])
+  @@index([revokedAt])
+  @@index([expiresAt])
+}
+
+model ApiKeyUsage {
+  id         String @id @default(cuid())
+  apiKeyId   String
+  apiKey     ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  endpoint   String
+  method     String
+  statusCode Int
+  timestamp  DateTime @default(now())
+  ipAddress  String?
+
+  @@index([apiKeyId, timestamp])
+  @@index([timestamp])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  jti       String   @unique // JWT ID
+  familyId  String   // Token family for rotation and reuse detection
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  issuedAt   DateTime @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([familyId, userId])
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model TokenBlacklist {
+  id        String   @id @default(cuid())
+  jti       String   @unique // JWT ID
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([jti])
+}
+
+model SecurityAuditLog {
+  id  String @id @default(cuid())
+  event     String // login, logout, password_change, api_key_created, etc.
+  action    String // create, update, delete, authenticate, authorize, etc.
+  status    String // success, failed, denied
+
+  // Resources
+  resourceType String? // user, organization, api_key, part, business, etc.
+  resourceId   String?
+
+  // User responsible
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // Context
+  ipAddress  String?
+  userAgent  String?
+  reason     String? // why denied/failed (e.g., "insufficient_permissions")
+  metadata   Json?    // Additional context (JSON)
+
+  timestamp  DateTime @default(now())
+
+  @@index([userId, timestamp])
+  @@index([timestamp])
+  @@index([event])
+  @@index([status])
+}
+
+model LoginAttempt {
+  id         String   @id @default(cuid())
+  userId     String?
+  email      String? // Email attempted (even if user doesn't exist)
+  ipAddress  String
+  userAgent  String?
+  success    Boolean
+  timestamp  DateTime @default(now())
+
+  @@index([userId, timestamp])
+  @@index([email, timestamp])
+  @@index([ipAddress, timestamp])
+  @@index([success, timestamp])
+}
+
+model UserSession {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress      String
+  userAgent      String
+  lastActivityAt DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+  @@index([lastActivityAt])
+}
+
+// Business Domain Models (from Phase 1)
+model Part {
+  id          String @id @default(cuid())
+  name        String
+  description String?
+  partNumber  String?
+  category    String?
+  manufacturer String?
+  price       Decimal?
+  stockQuantity Int @default(0)
+
+  // Organization context
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Audit
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  // Relationships
+  creator User? @relation("PartCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater User? @relation("PartUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([category])
+  @@index([manufacturer])
+  @@index([createdAt])
+}
+
+model Business {
+  id          String @id @default(cuid())
+  name        String
+  description String?
+  address     String?
+  city        String?
+  state       String?
+  country     String?
+  postalCode  String?
+  phone       String?
+  email       String?
+  website     String?
+  category    String?
+
+  // Organization context
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  // Audit
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  // Relationships
+  creator User? @relation("UserCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater User? @relation("BusinessUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([city])
+  @@index([country])
+  @@index([category])
+  @@index([createdAt])
+}
