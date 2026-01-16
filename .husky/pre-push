@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+# Get current branch
+CURRENT_BRANCH=$(git branch --show-current)
+
+echo "🚀 Running pre-push checks for branch: $CURRENT_BRANCH"
+
+# Run full test suite before push
+echo "🧪 Running full test suite..."
+pnpm test:coverage || {
+  echo "❌ Tests failed. Please fix all failing tests before pushing."
+  exit 1
+}
+
+# Check for any uncommitted changes
+if ! git diff-index --quiet HEAD --; then
+  echo "⚠️ Warning: You have uncommitted changes."
+  echo "Files with uncommitted changes:"
+  git diff-index --name-only HEAD --
+  echo ""
+  echo "Consider committing your changes before pushing."
+  echo "You can continue with push using: git push --no-verify"
+else
+  echo "✅ No uncommitted changes detected."
+fi
+
+echo "✅ Pre-push checks completed successfully!"
+echo "🚀 Proceeding with push..."
