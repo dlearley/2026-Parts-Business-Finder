@@ -1,0 +1,146 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Base model for soft deletes
+model BaseModel {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@map("base_models")
+}
+
+model User extends BaseModel {
+  email         String     @unique
+  passwordHash  String?    @map("password_hash")
+  role          UserRole   @default(USER)
+  status        UserStatus @default(ACTIVE)
+  organizationId String?   @map("organization_id")
+  lastLoginAt   DateTime?  @map("last_login_at")
+
+  // Relations
+  organization  Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@map("users")
+}
+
+model Organization extends BaseModel {
+  name        String            @unique
+  tier        OrganizationTier  @default(FREE)
+  status      OrganizationStatus @default(ACTIVE)
+  description String?
+  website     String?
+  industry    String?
+  memberCount Int               @default(0) @map("member_count")
+
+  // Relations
+  users      User[]
+  parts      Part[]
+  businesses Business[]
+
+  @@map("organizations")
+}
+
+model Part extends BaseModel {
+  partNumber   String        @unique @map("part_number")
+  name         String
+  description  String?
+  category     PartCategory
+  price        Decimal       @db.Decimal(10, 2)
+  stock        Int
+  organizationId String      @map("organization_id")
+  tags         String[]
+  specifications Json?       @db.Json
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([partNumber, organizationId])
+  @@map("parts")
+}
+
+model Business extends BaseModel {
+  name          String        @unique
+  industry      String
+  location      Json          @db.Json
+  tier          BusinessTier  @default(FREE)
+  organizationId String      @map("organization_id")
+  description   String?
+  website       String?
+  phone         String?
+  email         String?
+  rating        Decimal?      @db.Decimal(3, 2)
+  reviewCount   Int           @default(0) @map("review_count")
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("businesses")
+}
+
+// Enums
+enum UserRole {
+  ADMIN
+  MANAGER
+  USER
+  VIEWER
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING
+
+  @@map("user_status")
+}
+
+enum OrganizationTier {
+  FREE
+  PRO
+  ENTERPRISE
+
+  @@map("organization_tier")
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+
+  @@map("organization_status")
+}
+
+enum PartCategory {
+  ENGINE
+  TRANSMISSION
+  BRAKES
+  SUSPENSION
+  ELECTRICAL
+  BODY
+  INTERIOR
+  EXHAUST
+  FUEL
+  COOLING
+  OTHER
+
+  @@map("part_category")
+}
+
+enum BusinessTier {
+  FREE
+  BASIC
+  PREMIUM
+  ENTERPRISE
+
+  @@map("business_tier")
+}
