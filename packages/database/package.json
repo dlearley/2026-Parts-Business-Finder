@@ -1,0 +1,39 @@
+{
+  "name": "@pbf/database",
+  "version": "1.0.0",
+  "description": "Database layer for Parts Business Finder",
+  "main": "index.ts",
+  "scripts": {
+    "prisma:format": "prisma format",
+    "prisma:pull": "prisma db pull",
+    "prisma:push": "prisma db push",
+    "generateschema": "prisma generate",
+    "generateclient": "prisma generate",
+    "prisma:studio": "prisma studio",
+    "studio": "prisma studio",
+    "lint": "tsc --noEmit",
+    "export-schema": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "migrate:create": "prisma migrate create",
+    "migration:create": "prisma migrate create",
+    "migration:apply": "prisma migrate deploy",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:reset": "prisma migrate reset",
+    "db:reset": "prisma migrate reset",
+    "db:seed": "node prisma/seed.js",
+    "seed": "node prisma/seed.js",
+    "generate": "prisma generate",
+    "migrate:dev:deploy": "prisma migrate deploy"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.8.1",
+    "prisma": "^5.8.1"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.11",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3",
+    "jest": "^29.7.0"
+  }
+}
