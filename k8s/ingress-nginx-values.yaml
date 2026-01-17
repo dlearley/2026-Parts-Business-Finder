@@ -1,0 +1,114 @@
+# Helm values for NGINX Ingress Controller
+# Install with: helm install ingress-nginx ingress-nginx/ingress-nginx -f ingress-nginx-values.yaml
+
+replicaCount: 3
+
+controller:
+  kind: Deployment
+  
+  replicaCount: 3
+  
+  minAvailable: 2
+  
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+      service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    
+  config:
+    # Keep-alive settings
+    upstream-keepalive-connections: "32"
+    upstream-keepalive-timeout: "60"
+    upstream-keepalive-requests: "100"
+    
+    # Load balancing algorithm
+    upstream-hash-by: "$remote_addr"
+    
+    # Timeouts
+    upstream-connect-timeout: "5"
+    upstream-send-timeout: "30"
+    upstream-read-timeout: "30"
+    proxy-connect-timeout: "5"
+    proxy-send-timeout: "30"
+    proxy-read-timeout: "30"
+    
+    # Buffer settings
+    client-body-buffer-size: "128k"
+    proxy-buffer-size: "4k"
+    proxy-buffers: "8 4k"
+    proxy-busy-buffers-size: "8k"
+    
+    # Connection limits
+    limit-conn-zone-variable: "$binary_remote_addr"
+    limit-conn: "20"
+    
+    # Rate limiting
+    limit-req-status-code: "429"
+    
+    # SSL/TLS
+    ssl-protocols: "TLSv1.2 TLSv1.3"
+    ssl-ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384"
+    ssl-prefer-server-ciphers: "true"
+    
+    # Performance
+    use-gzip: "true"
+    enable-brotli: "true"
+    gzip-level: "6"
+    
+    # Logging
+    log-format-upstream: '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_length $request_time [$proxy_upstream_name] [$proxy_alternative_upstream_name] $upstream_addr $upstream_response_length $upstream_response_time $upstream_status $req_id'
+    
+  resources:
+    requests:
+      cpu: 100m
+      memory: 90Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+      
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+    
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+    
+  metrics:
+    enabled: true
+    service:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "10254"
+    serviceMonitor:
+      enabled: true
+      namespace: monitoring
+      
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values:
+              - ingress-nginx
+          topologyKey: kubernetes.io/hostname
+
+defaultBackend:
+  enabled: true
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 10m
+      memory: 20Mi
+    limits:
+      cpu: 20m
+      memory: 30Mi

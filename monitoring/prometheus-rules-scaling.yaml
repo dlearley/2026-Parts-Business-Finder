@@ -1,0 +1,91 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: scaling-metrics
+  namespace: monitoring
+  labels:
+    prometheus: kube-prometheus
+    role: alert-rules
+spec:
+  groups:
+  - name: scaling_metrics
+    interval: 30s
+    rules:
+    - record: pod:http_requests_per_second:rate1m
+      expr: rate(http_requests_total{namespace="parts-finder"}[1m])
+      labels:
+        component: scaling
+    
+    - record: pod:job_queue_depth:latest
+      expr: job_queue_depth{namespace="parts-finder"}
+      labels:
+        component: scaling
+    
+    - record: pod:cpu_utilization:rate1m
+      expr: rate(container_cpu_usage_seconds_total{namespace="parts-finder"}[1m]) * 100
+      labels:
+        component: scaling
+    
+    - record: pod:memory_utilization:rate1m
+      expr: |
+        (container_memory_working_set_bytes{namespace="parts-finder"} 
+        / container_spec_memory_limit_bytes{namespace="parts-finder"}) * 100
+      labels:
+        component: scaling
+    
+    - record: pod:db_connection_pool_utilization:avg1m
+      expr: avg_over_time(db_connection_pool_utilization{namespace="parts-finder"}[1m])
+      labels:
+        component: scaling
+    
+    - record: pod:cache_hit_rate:avg1m
+      expr: avg_over_time(cache_hit_rate{namespace="parts-finder"}[1m])
+      labels:
+        component: scaling
+  
+  - name: scaling_alerts
+    interval: 30s
+    rules:
+    - alert: HPAMaxedOut
+      expr: |
+        kube_horizontalpodautoscaler_status_current_replicas{namespace="parts-finder"}
+        == kube_horizontalpodautoscaler_spec_max_replicas{namespace="parts-finder"}
+      for: 5m
+      labels:
+        severity: warning
+        component: autoscaling
+      annotations:
+        summary: "HPA {{ $labels.horizontalpodautoscaler }} has reached max replicas"
+        description: "HPA {{ $labels.horizontalpodautoscaler }} in namespace {{ $labels.namespace }} has been at maximum replicas for 5 minutes"
+    
+    - alert: HPAScalingFlapping
+      expr: |
+        changes(kube_horizontalpodautoscaler_status_current_replicas{namespace="parts-finder"}[15m]) > 10
+      labels:
+        severity: warning
+        component: autoscaling
+      annotations:
+        summary: "HPA {{ $labels.horizontalpodautoscaler }} is flapping"
+        description: "HPA {{ $labels.horizontalpodautoscaler }} has changed replica count {{ $value }} times in 15 minutes"
+    
+    - alert: ClusterAutoscalerFailed
+      expr: |
+        cluster_autoscaler_failed_scale_ups_total > 0
+      for: 5m
+      labels:
+        severity: critical
+        component: autoscaling
+      annotations:
+        summary: "Cluster Autoscaler has failed scale-ups"
+        description: "Cluster Autoscaler has recorded {{ $value }} failed scale-ups in the last 5 minutes"
+    
+    - alert: PodsUnschedulable
+      expr: |
+        kube_pod_status_phase{namespace="parts-finder",phase="Pending"} > 0
+      for: 10m
+      labels:
+        severity: warning
+        component: autoscaling
+      annotations:
+        summary: "Pods are pending in namespace {{ $labels.namespace }}"
+        description: "{{ $value }} pods have been in Pending state for more than 10 minutes"

@@ -1,0 +1,41 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: parts-finder-api-metrics
+  namespace: parts-finder
+  labels:
+    app: parts-finder-api
+    component: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: parts-finder-api
+  namespaceSelector:
+    matchNames:
+    - parts-finder
+  endpoints:
+  - port: metrics
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: parts-finder-worker-metrics
+  namespace: parts-finder
+  labels:
+    app: parts-finder-worker
+    component: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: parts-finder-worker
+  namespaceSelector:
+    matchNames:
+    - parts-finder
+  endpoints:
+  - port: metrics
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s
