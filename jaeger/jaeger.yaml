@@ -1,0 +1,424 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jaeger
+  labels:
+    name: jaeger
+    environment: production
+    cost-center: "monitoring"
+    team: "platform"
+---
+# Jaeger Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  namespace: jaeger
+  labels:
+    app: jaeger
+    component: query
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: jaeger
+      component: query
+  template:
+    metadata:
+      labels:
+        app: jaeger
+        component: query
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "16686"
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: jaeger
+      
+      containers:
+      - name: jaeger-query
+        image: jaegertracing/jaeger-query:1.47
+        args:
+          - --query.base-path=/jaeger
+          - --query.static-files=/usr/share/jaeger/ui/dist
+          - --query.http-server.host-port=0.0.0.0:16686
+          - --grpc-storage-plugin.binary=/usr/local/bin/jaeger-grpc-plugin
+          - --grpc-storage-plugin.configuration-file=/etc/jaeger/elasticsearch.yml
+        
+        ports:
+        - containerPort: 16686
+          name: http
+          protocol: TCP
+        - containerPort: 16685
+          name: grpc
+          protocol: TCP
+        
+        # Resource optimization
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 16686
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 16686
+          initialDelaySeconds: 15
+          periodSeconds: 5
+        
+        volumeMounts:
+        - name: jaeger-ui
+          mountPath: /usr/share/jaeger/ui/dist
+        - name: jaeger-elasticsearch-config
+          mountPath: /etc/jaeger
+        
+        # Graceful shutdown
+        terminationGracePeriodSeconds: 60
+      
+      volumes:
+      - name: jaeger-ui
+        emptyDir: {}
+      - name: jaeger-elasticsearch-config
+        configMap:
+          name: jaeger-elasticsearch-config
+      
+      # Node affinity for cost-optimized instances
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+              - key: node-type
+                operator: In
+                values: ["cost-optimized"]
+        
+        # Anti-affinity to spread replicas
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values: ["jaeger"]
+              topologyKey: kubernetes.io/hostname
+
+---
+# Jaeger Collector Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger-collector
+  namespace: jaeger
+  labels:
+    app: jaeger
+    component: collector
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: jaeger
+      component: collector
+  template:
+    metadata:
+      labels:
+        app: jaeger
+        component: collector
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "14269"
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: jaeger
+              component: collector
+      
+      containers:
+      - name: jaeger-collector
+        image: jaegertracing/jaeger-collector:1.47
+        args:
+          - --config-file=/etc/jaeger/collector.yaml
+          - --grpc-storage-plugin.binary=/usr/local/bin/jaeger-grpc-plugin
+          - --grpc-storage-plugin.configuration-file=/etc/jaeger/elasticsearch.yml
+          - --reporter.grpc.host-port=jaeger-agent:14250
+        
+        ports:
+        - containerPort: 14267
+          name: http
+          protocol: TCP
+        - containerPort: 14250
+          name: grpc
+          protocol: TCP
+        - containerPort: 14268
+          name: thrift-http
+          protocol: TCP
+        - containerPort: 14269
+          name: thrift-tchannel
+          protocol: TCP
+        - containerPort: 14270
+          name: thrift-binary
+          protocol: TCP
+        
+        # Resource optimization
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 14269
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 14269
+          initialDelaySeconds: 15
+          periodSeconds: 5
+        
+        volumeMounts:
+        - name: jaeger-collector-config
+          mountPath: /etc/jaeger
+        - name: jaeger-elasticsearch-config
+          mountPath: /etc/jaeger
+        
+        # Graceful shutdown
+        terminationGracePeriodSeconds: 60
+      
+      volumes:
+      - name: jaeger-collector-config
+        configMap:
+          name: jaeger-collector-config
+      - name: jaeger-elasticsearch-config
+        configMap:
+          name: jaeger-elasticsearch-config
+      
+      # Node affinity for cost-optimized instances
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+              - key: node-type
+                operator: In
+                values: ["cost-optimized"]
+        
+        # Anti-affinity to spread replicas
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values: ["jaeger-collector"]
+              topologyKey: kubernetes.io/hostname
+
+---
+# Jaeger Agent DaemonSet
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: jaeger-agent
+  namespace: jaeger
+  labels:
+    app: jaeger
+    component: agent
+spec:
+  selector:
+    matchLabels:
+      app: jaeger
+      component: agent
+  template:
+    metadata:
+      labels:
+        app: jaeger
+        component: agent
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      
+      containers:
+      - name: jaeger-agent
+        image: jaegertracing/jaeger-agent:1.47
+        args:
+          - --config-file=/etc/jaeger/agent.yaml
+          - --reporter.grpc.host-port=jaeger-collector:14250
+        
+        ports:
+        - containerPort: 5775
+          name: zipkin-thrift
+          protocol: UDP
+        - containerPort: 5778
+          name: config-rest
+          protocol: TCP
+        - containerPort: 6831
+          name: jaeger-thrift
+          protocol: UDP
+        - containerPort: 6832
+          name: jaeger-thrift-binary
+          protocol: UDP
+        - containerPort: 5775
+          name: zipkin-thrift-http
+          protocol: TCP
+        
+        # Resource optimization
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 5778
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 5778
+          initialDelaySeconds: 15
+          periodSeconds: 5
+        
+        volumeMounts:
+        - name: jaeger-agent-config
+          mountPath: /etc/jaeger
+        
+        # Graceful shutdown
+        terminationGracePeriodSeconds: 60
+      
+      volumes:
+      - name: jaeger-agent-config
+        configMap:
+          name: jaeger-agent-config
+
+---
+# Services
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-query
+  namespace: jaeger
+  labels:
+    app: jaeger
+spec:
+  type: ClusterIP
+  ports:
+  - port: 16686
+    targetPort: http
+    protocol: TCP
+    name: http
+  - port: 16685
+    targetPort: grpc
+    protocol: TCP
+    name: grpc
+  selector:
+    app: jaeger
+    component: query
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-collector
+  namespace: jaeger
+  labels:
+    app: jaeger
+spec:
+  type: ClusterIP
+  ports:
+  - port: 14267
+    targetPort: http
+    protocol: TCP
+    name: http
+  - port: 14250
+    targetPort: grpc
+    protocol: TCP
+    name: grpc
+  - port: 14268
+    targetPort: thrift-http
+    protocol: TCP
+    name: thrift-http
+  - port: 14269
+    targetPort: thrift-tchannel
+    protocol: TCP
+    name: thrift-tchannel
+  - port: 14270
+    targetPort: thrift-binary
+    protocol: TCP
+    name: thrift-binary
+  selector:
+    app: jaeger
+    component: collector
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-agent
+  namespace: jaeger
+  labels:
+    app: jaeger
+  annotations:
+    prometheus.io/scrape: "false"
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+  - name: zipkin-thrift
+    port: 5775
+    protocol: UDP
+    targetPort: 5775
+  - name: jaeger-thrift
+    port: 6831
+    protocol: UDP
+    targetPort: 6831
+  - name: jaeger-thrift-binary
+    port: 6832
+    protocol: UDP
+    targetPort: 6832
+  - name: config-rest
+    port: 5778
+    protocol: TCP
+    targetPort: 5778
+  selector:
+    app: jaeger
+    component: agent

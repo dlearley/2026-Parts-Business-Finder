@@ -1,0 +1,576 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "Cost Dashboard",
+    "tags": ["kubernetes", "cost", "optimization", "finops"],
+    "timezone": "browser",
+    "refresh": "1h",
+    "time": {
+      "from": "now-7d",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Total Cloud Spend",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(namespace:cost_per_hour:estimate) * 24",
+            "legendFormat": "Daily Cost",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(namespace:cost_per_hour:estimate) * 24 * 7",
+            "legendFormat": "Weekly Cost",
+            "refId": "B"
+          },
+          {
+            "expr": "sum(namespace:cost_per_hour:estimate) * 24 * 30",
+            "legendFormat": "Monthly Estimate",
+            "refId": "C"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 0
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 1000
+                },
+                {
+                  "color": "red",
+                  "value": 23000
+                }
+              ]
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Cost by Environment",
+        "type": "piechart",
+        "targets": [
+          {
+            "expr": "sum by (environment) (namespace:cost_per_hour:estimate) * 24",
+            "legendFormat": "{{environment}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 0
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              }
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "title": "Budget vs Actual",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(namespace:cost_per_hour:estimate) * 24 * 30",
+            "legendFormat": "Current Month",
+            "refId": "A"
+          },
+          {
+            "expr": "23000",
+            "legendFormat": "Budget",
+            "refId": "B"
+          },
+          {
+            "expr": "((sum(namespace:cost_per_hour:estimate) * 24 * 30) / 23000) * 100",
+            "legendFormat": "Budget Utilization %",
+            "refId": "C"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 0
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 80
+                },
+                {
+                  "color": "red",
+                  "value": 100
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 4,
+        "title": "Daily Cost Trend",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "increase(namespace:cost_per_hour:estimate[1h]) * 24",
+            "legendFormat": "{{namespace}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 8
+        },
+        "yAxes": [
+          {
+            "label": "Daily Cost ($)",
+            "min": 0
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "never",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              }
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      },
+      {
+        "id": 5,
+        "title": "Weekly Cost Trend",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "namespace:cost_trend:weekly",
+            "legendFormat": "{{namespace}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 8
+        },
+        "yAxes": [
+          {
+            "label": "Weekly Cost ($)",
+            "min": 0
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 2,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "never",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              }
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      },
+      {
+        "id": 6,
+        "title": "Cost by Service",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "service:cost_per_hour:estimate * 24",
+            "legendFormat": "{{namespace}}/{{service}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 17
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "custom": {
+              "align": "auto",
+              "displayMode": "color-background"
+            },
+            "mappings": [],
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 50
+                },
+                {
+                  "color": "red",
+                  "value": 100
+                }
+              ]
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      },
+      {
+        "id": 7,
+        "title": "Resource Efficiency",
+        "type": "gauge",
+        "targets": [
+          {
+            "expr": "cluster:resource_efficiency:ratio{resource=\"cpu\"}",
+            "legendFormat": "CPU Efficiency",
+            "refId": "A"
+          },
+          {
+            "expr": "cluster:resource_efficiency:ratio{resource=\"memory\"}",
+            "legendFormat": "Memory Efficiency",
+            "refId": "B"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 17
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "displayMode": "gradient",
+              "orientation": "auto"
+            },
+            "mappings": [],
+            "max": 1,
+            "min": 0,
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 0.3
+                },
+                {
+                  "color": "green",
+                  "value": 0.7
+                }
+              ]
+            },
+            "unit": "percentunit"
+          }
+        }
+      },
+      {
+        "id": 8,
+        "title": "Right-Sizing Opportunities",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "pod:cpu_request_vs_usage:ratio",
+            "legendFormat": "{{namespace}}/{{pod}}",
+            "refId": "A"
+          },
+          {
+            "expr": "pod:memory_request_vs_usage:ratio",
+            "legendFormat": "{{namespace}}/{{pod}}",
+            "refId": "B"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 25
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "custom": {
+              "align": "auto",
+              "displayMode": "color-background"
+            },
+            "mappings": [],
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 1
+                },
+                {
+                  "color": "red",
+                  "value": 2
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 9,
+        "title": "Spot Instance Recommendations",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "service:spot_suitable:score",
+            "legendFormat": "{{namespace}}/{{service}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 25
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "custom": {
+              "align": "auto",
+              "displayMode": "color-background"
+            },
+            "mappings": [],
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 60
+                },
+                {
+                  "color": "green",
+                  "value": 80
+                }
+              ]
+            },
+            "unit": "percent"
+          }
+        }
+      },
+      {
+        "id": 10,
+        "title": "Reserved Capacity Utilization",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "cluster:reserved_capacity:utilization",
+            "legendFormat": "{{node}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 24,
+          "x": 0,
+          "y": 33
+        },
+        "yAxes": [
+          {
+            "label": "CPU Cores",
+            "min": 0
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "barAlignment": 0,
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "gradientMode": "none",
+              "hideFrom": {
+                "legend": false,
+                "tooltip": false,
+                "vis": false
+              },
+              "lineInterpolation": "linear",
+              "lineWidth": 1,
+              "pointSize": 5,
+              "scaleDistribution": {
+                "type": "linear"
+              },
+              "showPoints": "never",
+              "spanNulls": false,
+              "stacking": {
+                "group": "A",
+                "mode": "none"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": 11,
+        "title": "Cost Forecast",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(namespace:cost_per_hour:estimate) * 24 * 30",
+            "legendFormat": "Current Month",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(namespace:cost_per_hour:estimate) * 24 * 365",
+            "legendFormat": "Annualized",
+            "refId": "B"
+          }
+        ],
+        "gridPos": {
+          "h": 6,
+          "w": 12,
+          "x": 0,
+          "y": 41
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      },
+      {
+        "id": 12,
+        "title": "Cost Optimization Impact",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum by (optimization) (potential_savings_per_hour)",
+            "legendFormat": "{{optimization}}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 6,
+          "w": 12,
+          "x": 12,
+          "y": 41
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "unit": "currencyUSD"
+          }
+        }
+      }
+    ]
+  }
+}
