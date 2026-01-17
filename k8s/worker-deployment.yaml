@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder-worker
+  namespace: parts-finder
+  labels:
+    app: parts-finder-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: parts-finder-worker
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: parts-finder-worker
+    spec:
+      serviceAccountName: parts-finder-worker
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+      - name: worker
+        image: parts-finder-worker:latest
+        imagePullPolicy: Always
+        envFrom:
+        - configMapRef:
+            name: parts-finder-config
+        - secretRef:
+            name: parts-finder-secrets
+        env:
+        - name: WORKER_CONCURRENCY
+          value: "10"
+        - name: QUEUE_NAMES
+          value: "default,high-priority"
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "256Mi"
+          limits:
+            cpu: "400m"
+            memory: "512Mi"
+        livenessProbe:
+          exec:
+            command:
+            - /app/health-check-worker.sh
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - parts-finder-api
+              topologyKey: kubernetes.io/hostname

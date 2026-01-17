@@ -1,0 +1,21 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: parts-finder-api-pdb
+  namespace: parts-finder
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: parts-finder-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: parts-finder-worker-pdb
+  namespace: parts-finder
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: parts-finder-worker
