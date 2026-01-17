@@ -1,0 +1,55 @@
+# Helm values for prometheus-community/prometheus-adapter
+#
+# Purpose:
+# - Expose Prometheus metrics via the Kubernetes Custom Metrics API so HPA can
+#   scale on application metrics like http_requests_per_second and job_queue_depth.
+#
+# Install example:
+# helm install prometheus-adapter prometheus-community/prometheus-adapter \
+#   -n monitoring --create-namespace \
+#   -f k8s/prometheus-adapter-values.yaml
+#
+# Notes:
+# - Assumes Prometheus is scraping pod metrics with namespace/pod labels.
+
+rules:
+  default: false
+  custom:
+    # Per-pod HTTP requests/sec derived from a counter.
+    - seriesQuery: 'http_requests_total{namespace="parts-finder",pod!=""}'
+      resources:
+        overrides:
+          namespace: { resource: "namespace" }
+          pod: { resource: "pod" }
+      name:
+        as: "http_requests_per_second"
+      metricsQuery: 'rate(http_requests_total{<<.LabelMatchers>>}[1m])'
+
+    # Per-pod queue backlog.
+    - seriesQuery: 'job_queue_depth{namespace="parts-finder",pod!=""}'
+      resources:
+        overrides:
+          namespace: { resource: "namespace" }
+          pod: { resource: "pod" }
+      name:
+        as: "job_queue_depth"
+      metricsQuery: 'job_queue_depth{<<.LabelMatchers>>}'
+
+    # Optional scaling/ops metrics (exposed via Custom Metrics API too)
+    - seriesQuery: 'db_connection_pool_utilization{namespace="parts-finder",pod!=""}'
+      resources:
+        overrides:
+          namespace: { resource: "namespace" }
+          pod: { resource: "pod" }
+      name:
+        as: "db_connection_pool_utilization"
+      metricsQuery: 'db_connection_pool_utilization{<<.LabelMatchers>>}'
+
+    - seriesQuery: 'cache_hit_rate{namespace="parts-finder",pod!=""}'
+      resources:
+        overrides:
+          namespace: { resource: "namespace" }
+          pod: { resource: "pod" }
+      name:
+        as: "cache_hit_rate"
+      metricsQuery: 'cache_hit_rate{<<.LabelMatchers>>}'
