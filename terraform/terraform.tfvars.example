@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (gitignored) and adjust as needed
+
+cloud_provider = "aws"
+environment    = "dev"
+region         = "us-east-1"
+
+# Optional: add principals allowed to assume the admin role
+# admin_principal_arns = ["arn:aws:iam::123456789012:user/your-user"]
+
+# Optional DNS inputs (only used if create_dns_records = true)
+# alb_dns_name = "internal-...elb.amazonaws.com"
+# alb_zone_id  = "Z..."
