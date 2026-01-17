@@ -1,0 +1,250 @@
+groups:
+- name: critical_alerts
+  rules:
+  # Critical Infrastructure Alerts
+  - alert: PodCrashLooping
+    expr: rate(kube_pod_container_status_restarts_total[10m]) > 0.3
+    for: 5m
+    labels:
+      severity: critical
+      team: "platform"
+      cost_center: "monitoring"
+    annotations:
+      summary: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} is crash looping"
+      description: "Pod {{ $labels.pod }} has restarted {{ $value }} times in the last 10 minutes"
+      runbook_url: "https://runbooks.company.com/pod-crash-looping"
+
+  - alert: NodeMemoryPressure
+    expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+    for: 2m
+    labels:
+      severity: critical
+      team: "platform"
+      cost_center: "infrastructure"
+    annotations:
+      summary: "Node {{ $labels.instance }} is under memory pressure"
+      description: "Node {{ $labels.instance }} memory usage is above 90% ({{ $value }}%)"
+      runbook_url: "https://runbooks.company.com/node-memory-pressure"
+
+  - alert: DiskSpaceLow
+    expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 85
+    for: 5m
+    labels:
+      severity: critical
+      team: "platform"
+      cost_center: "infrastructure"
+    annotations:
+      summary: "Disk space low on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+      description: "Disk usage is above 85% ({{ $value }}%) on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+      runbook_url: "https://runbooks.company.com/disk-space-low"
+
+  - alert: APIHighErrorRate
+    expr: 100 * sum(rate(http_requests_total{status=~"5.."}[5m])) by (namespace, service) / sum(rate(http_requests_total[5m])) by (namespace, service) > 5
+    for: 2m
+    labels:
+      severity: critical
+      team: "backend"
+      cost_center: "{{ $labels.service }}"
+    annotations:
+      summary: "High error rate in {{ $labels.service }}"
+      description: "Error rate is {{ $value }}% for service {{ $labels.service }} in namespace {{ $labels.namespace }}"
+      runbook_url: "https://runbooks.company.com/api-high-error-rate"
+
+  - alert: HighLatency
+    expr: histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (namespace, service, le)) > 2
+    for: 5m
+    labels:
+      severity: critical
+      team: "backend"
+      cost_center: "{{ $labels.service }}"
+    annotations:
+      summary: "High latency detected in {{ $labels.service }}"
+      description: "99th percentile latency is {{ $value }}s for service {{ $labels.service }}"
+      runbook_url: "https://runbooks.company.com/high-latency"
+
+  - alert: DatabaseConnectionPoolExhaustion
+    expr: pg_stat_database_numbackends / pg_settings_max_connections > 0.9
+    for: 2m
+    labels:
+      severity: critical
+      team: "database"
+      cost_center: "database"
+    annotations:
+      summary: "Database connection pool near exhaustion"
+      description: "Connection pool usage is {{ $value }}% for {{ $labels.datname }}"
+      runbook_url: "https://runbooks.company.com/db-connection-pool"
+
+- name: warning_alerts
+  rules:
+  # Resource Utilization Warnings
+  - alert: HighCPUUtilization
+    expr: 100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 70
+    for: 5m
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "infrastructure"
+    annotations:
+      summary: "High CPU utilization detected"
+      description: "CPU utilization is above 70% ({{ $value }}%)"
+      action_required: "Consider scaling up or optimizing workloads"
+
+  - alert: HighMemoryUtilization
+    expr: 100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 80
+    for: 5m
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "infrastructure"
+    annotations:
+      summary: "High memory utilization detected"
+      description: "Memory utilization is above 80% ({{ $value }}%)"
+      action_required: "Consider scaling up or optimizing workloads"
+
+  - alert: CPURequestOverprovisioned
+    expr: avg(pod:cpu_request_vs_usage:ratio) by (namespace, service) < 0.3
+    for: 1h
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "{{ $labels.service }}"
+    annotations:
+      summary: "CPU requests over-provisioned for {{ $labels.service }}"
+      description: "CPU request/usage ratio is {{ $value }}% - consider reducing requests"
+      cost_optimization: "reduce_cpu_requests"
+
+  - alert: MemoryRequestOverprovisioned
+    expr: avg(pod:memory_request_vs_usage:ratio) by (namespace, service) < 0.4
+    for: 1h
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "{{ $labels.service }}"
+    annotations:
+      summary: "Memory requests over-provisioned for {{ $labels.service }}"
+      description: "Memory request/usage ratio is {{ $value }}% - consider reducing requests"
+      cost_optimization: "reduce_memory_requests"
+
+  # Cost-related Warnings
+  - alert: CostTrendingHigh
+    expr: increase(namespace:cost_per_hour:estimate[1h]) > (increase(namespace:cost_per_hour:estimate[24h] offset 24h) * 1.2)
+    for: 30m
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "{{ $labels.namespace }}"
+    annotations:
+      summary: "Cost trending above budget in {{ $labels.namespace }}"
+      description: "Current hourly cost trend is 20% higher than 24h average"
+      action_required: "Review resource usage and optimize workloads"
+
+  - alert: UnusedReservedInstances
+    expr: cluster:reserved_capacity:utilization < 0.5
+    for: 2h
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "infrastructure"
+    annotations:
+      summary: "Low reserved instance utilization detected"
+      description: "Reserved capacity utilization is {{ $value }}% - consider releasing unused instances"
+      cost_optimization: "release_unused_reserved_capacity"
+
+  - alert: HighPodDisruption
+    expr: increase(kube_pod_disruption_budget_allowed_disruptions[1h]) > 0
+    for: 0s
+    labels:
+      severity: warning
+      team: "platform"
+      cost_center: "platform"
+    annotations:
+      summary: "Pod disruption budget violations detected"
+      description: "{{ $value }} pods were disrupted in the last hour for {{ $labels.namespace }}/{{ $labels.poddisruptionbudget }}"
+      action_required: "Review cluster maintenance and scaling activities"
+
+  # Performance Warnings
+  - alert: DatabaseSlowQueries
+    expr: rate(pg_stat_activity_max_tx_duration[5m]) > 10
+    for: 5m
+    labels:
+      severity: warning
+      team: "database"
+      cost_center: "database"
+    annotations:
+      summary: "High number of slow database queries"
+      description: "{{ $value }} queries taking longer than 10 seconds on average"
+      runbook_url: "https://runbooks.company.com/database-slow-queries"
+
+  - alert: HighQueueDepth
+    expr: queue_depth > 1000
+    for: 5m
+    labels:
+      severity: warning
+      team: "backend"
+      cost_center: "{{ $labels.service }}"
+    annotations:
+      summary: "High queue depth detected"
+      description: "Queue depth is {{ $value }} for {{ $labels.queue_name }}"
+      action_required: "Consider scaling consumer services or optimizing processing"
+
+- name: informational_alerts
+  rules:
+  # Health Check Alerts
+  - alert: PrometheusDown
+    expr: up{job="prometheus"} == 0
+    for: 1m
+    labels:
+      severity: informational
+      team: "platform"
+      cost_center: "monitoring"
+    annotations:
+      summary: "Prometheus instance down"
+      description: "Prometheus instance {{ $labels.instance }} is down"
+
+  - alert: ServiceDown
+    expr: up{job!~"prometheus|node-exporter"} == 0
+    for: 1m
+    labels:
+      severity: informational
+      team: "platform"
+      cost_center: "monitoring"
+    annotations:
+      summary: "Service {{ $labels.job }} is down"
+      description: "Service {{ $labels.job }} on {{ $labels.instance }} is down"
+
+  # Deployment Status
+  - alert: DeploymentReplicasMismatch
+    expr: kube_deployment_status_replicas != kube_deployment_status_replicas_available
+    for: 5m
+    labels:
+      severity: informational
+      team: "platform"
+      cost_center: "{{ $labels.namespace }}"
+    annotations:
+      summary: "Deployment {{ $labels.deployment }} replicas mismatch"
+      description: "Expected {{ $value }} replicas for deployment {{ $labels.deployment }}"
+
+  # Cost Optimization Opportunities
+  - alert: RightSizingOpportunity
+    expr: pod:cpu_request_vs_usage:ratio > 2.0
+    for: 24h
+    labels:
+      severity: informational
+      team: "platform"
+      cost_center: "{{ $labels.namespace }}"
+    annotations:
+      summary: "CPU right-sizing opportunity for {{ $labels.namespace }}/{{ $labels.pod }}"
+      description: "CPU requests are 2x higher than usage - potential cost saving"
+      cost_optimization: "right_size_cpu_requests"
+
+  - alert: SpotInstanceSuitable
+    expr: service:spot_suitable:score > 80
+    for: 1h
+    labels:
+      severity: informational
+      team: "platform"
+      cost_center: "{{ $labels.service }}"
+    annotations:
+      summary: "Service {{ $labels.service }} is suitable for spot instances"
+      description: "Spot suitability score is {{ $value }}% - consider moving to spot instances"
+      cost_optimization: "move_to_spot_instances"

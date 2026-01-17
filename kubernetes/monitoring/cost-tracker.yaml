@@ -1,0 +1,369 @@
+# Cost Tracker Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cost-tracker
+  namespace: monitoring
+  labels:
+    app: cost-tracker
+    component: cost-optimization
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # Cost tracker should run as single instance
+  selector:
+    matchLabels:
+      app: cost-tracker
+  template:
+    metadata:
+      labels:
+        app: cost-tracker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      containers:
+      - name: cost-tracker
+        image: python:3.11-slim
+        command:
+        - python3
+        - /app/cost_tracker.py
+        workingDir: /app
+        ports:
+        - containerPort: 8000
+          name: metrics
+          protocol: TCP
+        
+        env:
+        - name: AWS_REGION
+          value: "us-west-2"
+        - name: LOG_LEVEL
+          value: "INFO"
+        - name: PROMETHEUS_METRICS_PORT
+          value: "8000"
+        
+        # Resource requirements
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        livenessProbe:
+          httpGet:
+            path: /metrics
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /metrics
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        volumeMounts:
+        - name: cost-tracker-code
+          mountPath: /app
+        - name: aws-credentials
+          mountPath: /root/.aws
+          readOnly: true
+        - name: logs-volume
+          mountPath: /app/logs
+        
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+            - ALL
+      
+      volumes:
+      - name: cost-tracker-code
+        configMap:
+          name: cost-tracker-code
+          defaultMode: 0555
+      - name: aws-credentials
+        secret:
+          secretName: aws-credentials
+      - name: logs-volume
+        emptyDir: {}
+      
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+
+---
+# Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: cost-tracker
+  namespace: monitoring
+  labels:
+    app: cost-tracker
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8000
+    targetPort: metrics
+    protocol: TCP
+    name: metrics
+  selector:
+    app: cost-tracker
+
+---
+# ConfigMap for cost tracker code
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cost-tracker-code
+  namespace: monitoring
+  labels:
+    app: cost-tracker
+data:
+  cost_tracker.py: |
+    #!/usr/bin/env python3
+    """
+    Cost Tracking and Monitoring System
+    Integrates with cloud provider APIs to track and optimize costs
+    """
+    
+    import boto3
+    import json
+    import os
+    import logging
+    import datetime
+    from typing import Dict, List, Optional
+    from dataclasses import dataclass
+    from prometheus_client import start_http_server, Gauge, Counter
+    import schedule
+    import time
+    
+    # Configure logging
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+    
+    @dataclass
+    class CostBudget:
+        """Budget configuration for different environments"""
+        environment: str
+        monthly_budget: float
+        daily_budget: float
+        warning_threshold: float  # Percentage of budget
+        critical_threshold: float  # Percentage of budget
+    
+    # Budget configurations as per specification
+    BUDGETS = {
+        "development": CostBudget("development", 5000.0, 167.0, 0.8, 1.0),
+        "staging": CostBudget("staging", 3000.0, 100.0, 0.8, 1.0),
+        "production": CostBudget("production", 15000.0, 500.0, 0.8, 1.0),
+        "total": CostBudget("total", 23000.0, 767.0, 0.8, 1.0)
+    }
+    
+    # Prometheus metrics
+    cost_gauge = Gauge('cloud_cost_dollars', 'Cloud cost in dollars', ['environment', 'service'])
+    budget_utilization_gauge = Gauge('budget_utilization_percent', 'Budget utilization percentage', ['environment'])
+    cost_anomaly_gauge = Gauge('cost_anomaly_detected', 'Cost anomaly detected', ['environment', 'service'])
+    right_sizing_opportunities_gauge = Gauge('right_sizing_opportunities', 'Right sizing opportunities', ['namespace', 'service'])
+    
+    class CostTracker:
+        """Main cost tracking class"""
+        
+        def __init__(self):
+            self.ce = boto3.client('ce', region_name='us-west-2')
+            self.cloudwatch = boto3.client('cloudwatch', region_name='us-west-2')
+            self.ec2 = boto3.client('ec2', region_name='us-west-2')
+            
+        def get_daily_costs(self, start_date: str, end_date: str, granularity: str = 'DAILY') -> Dict:
+            """Get daily cost breakdown from Cost Explorer"""
+            try:
+                response = self.ce.get_cost_and_usage(
+                    TimePeriod={
+                        'Start': start_date,
+                        'End': end_date
+                    },
+                    Granularity=granularity,
+                    Metrics=['BlendedCost'],
+                    GroupBy=[{'Type': 'DIMENSION', 'Key': 'SERVICE'}]
+                )
+                return response
+            except Exception as e:
+                logger.error(f"Error fetching costs: {e}")
+                return {}
+        
+        def check_budget_alerts(self) -> List[Dict]:
+            """Check budget utilization and generate alerts"""
+            alerts = []
+            today = datetime.date.today()
+            start_of_month = today.replace(day=1)
+            
+            try:
+                # Get current month costs
+                response = self.ce.get_cost_and_usage(
+                    TimePeriod={
+                        'Start': start_of_month.strftime('%Y-%m-%d'),
+                        'End': today.strftime('%Y-%m-%d')
+                    },
+                    Granularity='MONTHLY',
+                    Metrics=['BlendedCost']
+                )
+                
+                current_cost = 0.0
+                if response['ResultsByTime']:
+                    current_cost = float(response['ResultsByTime'][0]['Total']['BlendedCost']['Amount'])
+                
+                # Check each environment budget
+                for env, budget in BUDGETS.items():
+                    if env == 'total':
+                        continue
+                    
+                    utilization = (current_cost / budget.monthly_budget) * 100
+                    
+                    if utilization >= budget.critical_threshold * 100:
+                        alerts.append({
+                            'level': 'critical',
+                            'environment': env,
+                            'current_cost': current_cost,
+                            'budget': budget.monthly_budget,
+                            'utilization': utilization,
+                            'message': f'CRITICAL: {env} budget exceeded {utilization:.1f}%'
+                        })
+                    elif utilization >= budget.warning_threshold * 100:
+                        alerts.append({
+                            'level': 'warning',
+                            'environment': env,
+                            'current_cost': current_cost,
+                            'budget': budget.monthly_budget,
+                            'utilization': utilization,
+                            'message': f'WARNING: {env} budget at {utilization:.1f}%'
+                        })
+                    
+                    # Update Prometheus metrics
+                    cost_gauge.labels(environment=env, service='total').set(current_cost)
+                    budget_utilization_gauge.labels(environment=env).set(utilization)
+                
+                return alerts
+            except Exception as e:
+                logger.error(f"Error checking budget alerts: {e}")
+                return []
+    
+    def main():
+        """Main execution function"""
+        tracker = CostTracker()
+        
+        # Start Prometheus metrics server
+        start_http_server(8000)
+        logger.info("Started Prometheus metrics server on port 8000")
+        
+        # Schedule cost analysis
+        def run_analysis():
+            logger.info("Running cost analysis...")
+            
+            # Check budget alerts
+            alerts = tracker.check_budget_alerts()
+            for alert in alerts:
+                logger.warning(f"Budget Alert: {alert['message']}")
+            
+            logger.info("Cost analysis completed")
+        
+        # Schedule daily analysis
+        schedule.every().day.at("09:00").do(run_analysis)
+        
+        # Run initial analysis
+        run_analysis()
+        
+        # Keep the service running
+        logger.info("Cost tracking service started")
+        while True:
+            schedule.run_pending()
+            time.sleep(60)  # Check every minute
+    
+    if __name__ == "__main__":
+        main()
+
+---
+# CronJob for weekly cost reports
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cost-report
+  namespace: monitoring
+  labels:
+    app: cost-tracker
+    component: reporting
+spec:
+  schedule: "0 9 * * 1"  # Every Monday at 9 AM
+  successfulJobsHistoryLimit: 4
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: cost-tracker
+            component: reporting
+        spec:
+          containers:
+          - name: cost-reporter
+            image: python:3.11-slim
+            command:
+            - python3
+            - -c
+            - |
+              import boto3
+              import json
+              import logging
+              from datetime import datetime, timedelta
+              
+              logging.basicConfig(level=logging.INFO)
+              logger = logging.getLogger(__name__)
+              
+              def generate_weekly_report():
+                  ce = boto3.client('ce', region_name='us-west-2')
+                  
+                  # Calculate date range for last week
+                  end_date = datetime.now().date()
+                  start_date = end_date - timedelta(days=7)
+                  
+                  try:
+                      response = ce.get_cost_and_usage(
+                          TimePeriod={
+                              'Start': start_date.strftime('%Y-%m-%d'),
+                              'End': end_date.strftime('%Y-%m-%d')
+                          },
+                          Granularity='DAILY',
+                          Metrics=['BlendedCost'],
+                          GroupBy=[{'Type': 'DIMENSION', 'Key': 'SERVICE'}]
+                      )
+                      
+                      logger.info(f"Weekly cost report: {json.dumps(response, indent=2)}")
+                      
+                  except Exception as e:
+                      logger.error(f"Error generating weekly report: {e}")
+              
+              generate_weekly_report()
+            env:
+            - name: AWS_REGION
+              value: "us-west-2"
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                cpu: 200m
+                memory: 256Mi
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
