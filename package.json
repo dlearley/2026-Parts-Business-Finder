@@ -1,0 +1,56 @@
+{
+  "name": "parts-finder-deployment",
+  "version": "1.0.0",
+  "description": "Deployment automation and strategies for Parts Finder Platform",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest",
+    "test:unit": "jest tests/unit",
+    "test:integration": "jest tests/integration",
+    "test:smoke": "jest tests/smoke --detectOpenHandles --forceExit",
+    "test:performance": "jest tests/performance --detectOpenHandles --forceExit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "type-check": "tsc --noEmit",
+    "deploy:staging": "./scripts/deploy-staging.sh",
+    "deploy:production": "./scripts/deploy-production.sh",
+    "rollback": "./scripts/rollback.sh",
+    "health-check": "./scripts/health-check.sh",
+    "validate:deployment": "./scripts/validate-deployment.sh",
+    "validate:post": "./scripts/validate-deployment-post.sh",
+    "report:deployment": "./scripts/generate-deployment-report.sh"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.0",
+    "@types/node": "^18.0.0",
+    "@typescript-eslint/eslint-plugin": "^5.0.0",
+    "@typescript-eslint/parser": "^5.0.0",
+    "eslint": "^8.0.0",
+    "eslint-config-prettier": "^8.0.0",
+    "eslint-plugin-prettier": "^4.0.0",
+    "jest": "^29.0.0",
+    "prettier": "^2.0.0",
+    "supertest": "^6.0.0",
+    "typescript": "^4.0.0"
+  },
+  "dependencies": {
+    "node-fetch": "^2.6.7"
+  },
+  "engines": {
+    "node": ">=16.0.0",
+    "npm": ">=8.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/company/parts-finder-platform.git"
+  },
+  "keywords": [
+    "deployment",
+    "kubernetes",
+    "docker",
+    "ci-cd",
+    "devops"
+  ],
+  "author": "DevOps Team",
+  "license": "MIT"
+}

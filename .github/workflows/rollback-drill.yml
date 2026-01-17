@@ -1,0 +1,209 @@
+name: Rollback Drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to test rollback on'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      deployment_strategy:
+        description: 'Deployment strategy to test'
+        required: true
+        default: 'canary'
+        type: choice
+        options:
+          - blue-green
+          - canary
+          - rolling
+      test_version:
+        description: 'Test image version to deploy (optional)'
+        required: false
+        type: string
+
+jobs:
+  rollback-drill:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Configure kubectl
+      run: |
+        if [ "${{ github.event.inputs.environment }}" = "production" ]; then
+          echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > kubeconfig
+        else
+          echo "${{ secrets.KUBE_CONFIG_STAGING }}" | base64 -d > kubeconfig
+        fi
+        export KUBECONFIG=kubeconfig
+        
+        if [ "${{ github.event.inputs.environment }}" = "production" ]; then
+          aws eks update-kubeconfig --name parts-finder-production --region us-west-2
+        else
+          aws eks update-kubeconfig --name parts-finder-staging --region us-west-2
+        fi
+    
+    - name: Notify rollback drill start
+      uses: 8398a7/action-slack@v3
+      with:
+        status: started
+        channel: '#deployments'
+        webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        custom_payload: |
+          {
+            "text": "🔄 Starting rollback drill",
+            "blocks": [
+              {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Rollback Drill Started*\nEnvironment: ${{ github.event.inputs.environment }}\nStrategy: ${{ github.event.inputs.deployment_strategy }}\nTriggered by: ${{ github.actor }}"
+                }
+              }
+            ]
+          }
+    
+    - name: Deploy test version
+      run: |
+        export KUBECONFIG=kubeconfig
+        
+        # Get current stable version
+        if [ "${{ github.event.inputs.deployment_strategy }}" = "blue-green" ]; then
+          # For blue-green, determine current active
+          CURRENT_ACTIVE=$(kubectl get deployment -l app=parts-finder-api -o jsonpath='{.items[0].metadata.labels.environment}' 2>/dev/null || echo "blue")
+          TARGET_ENV=$([ "$CURRENT_ACTIVE" = "blue" ] && echo "green" || echo "blue")
+          DEPLOYMENT_NAME="parts-finder-api-$TARGET_ENV"
+        else
+          DEPLOYMENT_NAME="parts-finder-api"
+        fi
+        
+        # Deploy a test version
+        TEST_VERSION="${{ github.event.inputs.test_version || 'nginx:alpine' }}"
+        echo "Deploying test version: $TEST_VERSION"
+        
+        if [ "${{ github.event.inputs.deployment_strategy }}" = "rolling" ]; then
+          kubectl set image deployment/$DEPLOYMENT_NAME api=$TEST_VERSION -n parts-finder-${{ github.event.inputs.environment }}
+          kubectl rollout status deployment/$DEPLOYMENT_NAME -n parts-finder-${{ github.event.inputs.environment }} --timeout=300s
+        else
+          # Use deployment scripts for blue-green and canary
+          ./scripts/deploy-blue-green.sh \
+            --image $TEST_VERSION \
+            --environment ${{ github.event.inputs.environment }} \
+            --health-check-timeout 120 \
+            --validation-duration 30 \
+            --auto-rollback false \
+            --namespace parts-finder-${{ github.event.inputs.environment }}
+        fi
+    
+    - name: Record deployment time
+      id: record-start
+      run: |
+        echo "start_time=$(date +%s)" >> $GITHUB_OUTPUT
+        echo "start_timestamp=$(date -Iseconds)" >> $GITHUB_OUTPUT
+    
+    - name: Wait 5 minutes
+      run: |
+        echo "Waiting 5 minutes to simulate production workload..."
+        sleep 300
+    
+    - name: Execute rollback
+      run: |
+        export KUBECONFIG=kubeconfig
+        
+        case "${{ github.event.inputs.deployment_strategy }}" in
+          "blue-green")
+            ./scripts/rollback.sh --strategy blue-green --namespace parts-finder-${{ github.event.inputs.environment }}
+            ;;
+          "canary")
+            ./scripts/canary-rollback.sh --namespace parts-finder-${{ github.event.inputs.environment }}
+            ;;
+          "rolling")
+            ./scripts/rollback.sh --deployment parts-finder-api --strategy rolling --namespace parts-finder-${{ github.event.inputs.environment }}
+            ;;
+        esac
+    
+    - name: Record rollback completion time
+      id: record-end
+      run: |
+        echo "end_time=$(date +%s)" >> $GITHUB_OUTPUT
+        echo "end_timestamp=$(date -Iseconds)" >> $GITHUB_OUTPUT
+    
+    - name: Calculate rollback duration
+      id: calculate-duration
+      run: |
+        DURATION=$((${{ steps.record-end.outputs.end_time }} - ${{ steps.record-start.outputs.start_time }}))
+        echo "duration=$DURATION" >> $GITHUB_OUTPUT
+        echo "Rollback completed in $DURATION seconds"
+    
+    - name: Validate rollback
+      run: |
+        export KUBECONFIG=kubeconfig
+        
+        # Check that rollback was successful
+        if ./scripts/health-check.sh --namespace parts-finder-${{ github.event.inputs.environment }} --deployment parts-finder-api; then
+          echo "✅ Rollback validation passed"
+        else
+          echo "❌ Rollback validation failed"
+          exit 1
+        fi
+    
+    - name: Test rollback speed requirement
+      run: |
+        DURATION=${{ steps.calculate-duration.outputs.duration }}
+        MAX_DURATION=300  # 5 minutes
+        
+        if [ $DURATION -le $MAX_DURATION ]; then
+          echo "✅ Rollback speed requirement met: ${DURATION}s <= ${MAX_DURATION}s"
+        else
+          echo "❌ Rollback speed requirement failed: ${DURATION}s > ${MAX_DURATION}s"
+          exit 1
+        fi
+    
+    - name: Generate rollback drill report
+      run: |
+        cat > rollback-drill-report.json <<EOF
+        {
+          "drill_id": "${{ github.run_id }}",
+          "timestamp": "${{ steps.record-end.outputs.end_timestamp }}",
+          "environment": "${{ github.event.inputs.environment }}",
+          "strategy": "${{ github.event.inputs.deployment_strategy }}",
+          "rollback_duration_seconds": ${{ steps.calculate-duration.outputs.duration }},
+          "rollback_start_time": "${{ steps.record-start.outputs.start_timestamp }}",
+          "rollback_end_time": "${{ steps.record-end.outputs.end_timestamp }}",
+          "status": "success",
+          "speed_requirement_met": $([ ${{ steps.calculate-duration.outputs.duration }} -le 300 ] && echo "true" || echo "false"),
+          "validation_passed": true,
+          "triggered_by": "${{ github.actor }}"
+        }
+        EOF
+    
+    - name: Notify rollback drill completion
+      uses: 8398a7/action-slack@v3
+      with:
+        status: ${{ job.status }}
+        channel: '#deployments'
+        webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        custom_payload: |
+          {
+            "text": "Rollback drill ${{ job.status }}",
+            "blocks": [
+              {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Rollback Drill ${{ job.status }}*\nEnvironment: ${{ github.event.inputs.environment }}\nStrategy: ${{ github.event.inputs.deployment_strategy }}\nDuration: ${{ steps.calculate-duration.outputs.duration }}s\nTriggered by: ${{ github.actor }}"
+                }
+              }
+            ]
+          }
+    
+    - name: Archive drill artifacts
+      run: |
+        tar -czf rollback-drill-artifacts-${{ github.run_id }}.tar.gz \
+          rollback-drill-report.json || true
