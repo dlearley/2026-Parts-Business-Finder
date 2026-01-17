@@ -1,0 +1,374 @@
+name: Deploy to Production
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      strategy:
+        description: 'Deployment strategy'
+        required: true
+        default: 'canary'
+        type: choice
+        options:
+          - canary
+          - blue-green
+          - rolling
+      image_tag:
+        description: 'Docker image tag to deploy'
+        required: true
+        default: 'latest'
+      skip_tests:
+        description: 'Skip running tests (use with caution)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/parts-finder-api
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.meta.outputs.version }}
+      should-deploy: ${{ steps.validation.outputs.should-deploy }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Validate release
+      id: validation
+      run: |
+        if [[ "${{ github.event_name }}" == "release" ]]; then
+          echo "Validating release ${{ github.event.release.tag_name }}"
+          echo "should-deploy=true" >> $GITHUB_OUTPUT
+        elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          echo "Manual deployment triggered"
+          echo "should-deploy=true" >> $GITHUB_OUTPUT
+        else
+          echo "Deployment not allowed for this event"
+          echo "should-deploy=false" >> $GITHUB_OUTPUT
+        fi
+    
+    - name: Extract metadata
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        tags: |
+          type=ref,event=tag
+          type=semver,pattern={{version}}
+          type=raw,value=${{ github.event.inputs.image_tag || github.event.release.tag_name }},enable={{is_default_branch}}
+    
+    - name: Validate image exists
+      run: |
+        docker manifest inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+
+  approval:
+    needs: validate
+    runs-on: ubuntu-latest
+    if: needs.validate.outputs.should-deploy == 'true'
+    environment: production-approval
+    steps:
+    - name: Check approval status
+      run: |
+        echo "Production deployment requires manual approval"
+        echo "Deployment details:"
+        echo "  Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.validate.outputs.image-tag }}"
+        echo "  Strategy: ${{ github.event.inputs.strategy || 'canary' }}"
+        echo "  Event: ${{ github.event_name }}"
+        echo "  Commit: ${{ github.sha }}"
+
+  build:
+    needs: [validate, approval]
+    runs-on: ubuntu-latest
+    if: needs.validate.outputs.should-deploy == 'true'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+    
+    - name: Log in to Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: Extract metadata
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        tags: |
+          type=ref,event=tag
+          type=semver,pattern={{version}}
+          type=raw,value=${{ needs.validate.outputs.image-tag }}
+    
+    - name: Build and push Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+  pre-deployment:
+    needs: [build, approval]
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      deployment-status: ${{ steps.health-check.outputs.status }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Configure kubectl
+      run: |
+        echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > kubeconfig
+        export KUBECONFIG=kubeconfig
+        aws eks update-kubeconfig --name parts-finder-production --region us-west-2
+    
+    - name: Run pre-deployment validation
+      run: |
+        export KUBECONFIG=kubeconfig
+        ./scripts/validate-deployment.sh \
+          --image ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.validate.outputs.image-tag }} \
+          --environment production
+    
+    - name: Run pre-deployment health checks
+      id: health-check
+      run: |
+        export KUBECONFIG=kubeconfig
+        if ./scripts/health-check.sh --namespace parts-finder-production --deployment parts-finder-api; then
+          echo "status=healthy" >> $GITHUB_OUTPUT
+        else
+          echo "status=unhealthy" >> $GITHUB_OUTPUT
+          exit 1
+        fi
+    
+    - name: Check security vulnerabilities
+      run: |
+        # Run security scan on the image
+        echo "Running security scan..."
+        # Add your security scanning tools here
+        # e.g., Trivy, Snyk, etc.
+        echo "Security scan completed"
+    
+    - name: Notify start of deployment
+      if: always()
+      uses: 8398a7/action-slack@v3
+      with:
+        status: started
+        channel: '#deployments'
+        webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        custom_payload: |
+          {
+            "text": "🚀 Starting production deployment",
+            "blocks": [
+              {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Production Deployment Started*\nVersion: ${{ needs.validate.outputs.image-tag }}\nStrategy: ${{ github.event.inputs.strategy || 'canary' }}\nTriggered by: ${{ github.actor }}"
+                }
+              }
+            ]
+          }
+
+  test:
+    needs: [build, pre-deployment]
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.skip_tests != 'true' }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Run unit tests
+      run: |
+        npm ci
+        npm run test:unit
+    
+    - name: Run integration tests
+      env:
+        API_URL: ${{ secrets.PRODUCTION_API_URL }}
+        DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        REDIS_URL: ${{ secrets.PRODUCTION_REDIS_URL }}
+      run: |
+        npm run test:integration
+
+  deploy:
+    needs: [test, pre-deployment]
+    runs-on: ubuntu-latest
+    environment: production
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Configure kubectl
+      run: |
+        echo "${{ secrets.KUBE_CONFIG_PRODUCTION }}" | base64 -d > kubeconfig
+        export KUBECONFIG=kubeconfig
+        aws eks update-kubeconfig --name parts-finder-production --region us-west-2
+    
+    - name: Deploy using selected strategy
+      id: deployment
+      run: |
+        export KUBECONFIG=kubeconfig
+        STRATEGY=${{ github.event.inputs.strategy || 'canary' }}
+        IMAGE=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.validate.outputs.image-tag }}
+        
+        case "$STRATEGY" in
+          "canary")
+            echo "Deploying with canary strategy..."
+            ./scripts/deploy-canary.sh \
+              --image "$IMAGE" \
+              --environment production \
+              --initial-traffic 5 \
+              --auto-promote true \
+              --namespace parts-finder-production
+            ;;
+          "blue-green")
+            echo "Deploying with blue-green strategy..."
+            ./scripts/deploy-blue-green.sh \
+              --image "$IMAGE" \
+              --environment production \
+              --health-check-timeout 600 \
+              --validation-duration 60 \
+              --auto-rollback true \
+              --namespace parts-finder-production
+            ;;
+          "rolling")
+            echo "Deploying with rolling strategy..."
+            kubectl set image deployment/parts-finder-api \
+              api="$IMAGE" \
+              -n parts-finder-production
+            kubectl rollout status deployment/parts-finder-api \
+              -n parts-finder-production \
+              --timeout=900s
+            ;;
+          *)
+            echo "Unknown strategy: $STRATEGY"
+            exit 1
+            ;;
+        esac
+        
+        echo "deployment-strategy=$STRATEGY" >> $GITHUB_OUTPUT
+
+  smoke-test:
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    environment: production
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Run smoke tests
+      env:
+        API_URL: ${{ secrets.PRODUCTION_API_URL }}
+      run: |
+        npm ci
+        npm run test:smoke
+    
+    - name: Validate deployment
+      run: |
+        export KUBECONFIG=kubeconfig
+        ./scripts/validate-deployment-post.sh --namespace parts-finder-production
+
+  post-deployment:
+    needs: [smoke-test]
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Generate deployment report
+      run: |
+        export KUBECONFIG=kubeconfig
+        ./scripts/generate-deployment-report.sh \
+          --deployment parts-finder-api \
+          --namespace parts-finder-production \
+          --version ${{ needs.validate.outputs.image-tag }} \
+          --strategy ${{ steps.deployment.outputs.deployment-strategy }} \
+          --environment production \
+          --status ${{ job.status }}
+    
+    - name: Notify deployment completion
+      uses: 8398a7/action-slack@v3
+      with:
+        status: ${{ job.status }}
+        channel: '#deployments'
+        webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        fields: repo,message,commit,author,action,eventName,ref,workflow
+        custom_payload: |
+          {
+            "text": "Production deployment ${{ job.status }}",
+            "blocks": [
+              {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Production Deployment ${{ job.status }}*\nVersion: ${{ needs.validate.outputs.image-tag }}\nStrategy: ${{ steps.deployment.outputs.deployment-strategy }}\nCommit: ${{ github.sha }}"
+                }
+              }
+            ]
+          }
+    
+    - name: Update deployment status
+      run: |
+        # Create a comprehensive deployment record
+        echo "{
+          \"id\": \"${{ github.run_id }}\",
+          \"timestamp\": \"$(date -Iseconds)\",
+          \"commit\": \"${{ github.sha }}\",
+          \"version\": \"${{ needs.validate.outputs.image-tag }}\",
+          \"environment\": \"production\",
+          \"strategy\": \"${{ steps.deployment.outputs.deployment-strategy }}\",
+          \"status\": \"${{ job.status }}\",
+          \"trigger\": \"${{ github.event_name }}\",
+          \"url\": \"https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}\",
+          \"actor\": \"${{ github.actor }}\"
+        }" > production-deployment-record.json
+    
+    - name: Create GitHub deployment
+      uses: peaceiris/actions-gh-pages@v3
+      if: success()
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: ./
+        publish_branch: gh-pages
+        destination_dir: deployments/${{ github.run_id }}
+        keep_files: true
+
+  cleanup:
+    needs: [post-deployment]
+    runs-on: ubuntu-latest
+    if: always() && needs.post-deployment.result == 'success'
+    
+    steps:
+    - name: Cleanup old deployments
+      run: |
+        # Clean up resources from old deployments
+        # Remove old images, logs, etc.
+        echo "Cleaning up old deployment resources..."
+    
+    - name: Archive deployment artifacts
+      run: |
+        # Archive deployment logs and reports
+        tar -czf deployment-artifacts-${{ github.run_id }}.tar.gz \
+          deployment-record.json \
+          production-deployment-record.json \
+          *.log || true

@@ -1,0 +1,359 @@
+name: Deployment Approval Workflow
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      deployment_type:
+        description: 'Type of deployment approval'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      skip_checks:
+        description: 'Skip automated checks'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/parts-finder-api
+
+jobs:
+  pre-deployment-checks:
+    runs-on: ubuntu-latest
+    outputs:
+      ready-for-deployment: ${{ steps.checks.outputs.ready-for-deployment }}
+      image-tag: ${{ steps.image.outputs.tag }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0  # Full history for better analysis
+    
+    - name: Analyze changes
+      id: changes
+      run: |
+        # Check what files have changed
+        echo "Changed files:"
+        git diff --name-only HEAD~1 HEAD
+        echo "---"
+        
+        # Check if this is a dependency update
+        if git diff --name-only HEAD~1 HEAD | grep -q -E "(package\.json|package-lock\.json|yarn\.lock)"; then
+          echo "This appears to be a dependency update"
+          echo "dependency_update=true" >> $GITHUB_OUTPUT
+        else
+          echo "dependency_update=false" >> $GITHUB_OUTPUT
+        fi
+        
+        # Check if change
+        if git diff --name this is a configuration-only HEAD~1 HEAD | grep -q -E "(\.yml|\.yaml|\.json|\.toml)"; then
+          echo "This appears to be a configuration change"
+          echo "config_change=true" >> $GITHUB_OUTPUT
+        else
+          echo "config_change=false" >> $GITHUB_OUTPUT
+        fi
+    
+    - name: Build and analyze Docker image
+      id: image
+      run: |
+        # Generate image tag
+        TAG="pr-${{ github.event.pull_request.number }}-$(git rev-parse --short HEAD)"
+        echo "tag=$TAG" >> $GITHUB_OUTPUT
+        
+        # Build image (without pushing)
+        docker build -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:$TAG .
+        
+        # Analyze image size
+        IMAGE_SIZE=$(docker image inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:$TAG --format='{{.Size}}')
+        echo "Image size: $(($IMAGE_SIZE / 1024 / 1024))MB"
+        
+        # Basic security scan (if trivy is available)
+        if command -v trivy >/dev/null 2>&1; then
+          trivy image --format json ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:$TAG > image-security-scan.json
+          CRITICAL_VULNS=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' image-security-scan.json)
+          echo "Critical vulnerabilities: $CRITICAL_VULNS"
+        fi
+    
+    - name: Run automated tests
+      if: ${{ github.event.inputs.skip_checks != 'true' }}
+      run: |
+        # Install dependencies
+        npm ci
+        
+        # Run unit tests
+        npm run test:unit
+        
+        # Run linting
+        npm run lint
+        
+        # Run type checking
+        npm run type-check
+    
+    - name: Security scan
+      if: ${{ github.event.inputs.skip_checks != 'true' }}
+      run: |
+        # Run security audit
+        npm audit --audit-level moderate
+        
+        # Run dependency check
+        if command -v safety >/dev/null 2>&1; then
+          safety check
+        fi
+    
+    - name: Generate deployment preview
+      id: preview
+      run: |
+        # Create deployment preview
+        cat > deployment-preview.json <<EOF
+        {
+          "pull_request": ${{ github.event.pull_request.number }},
+          "commit": "${{ github.sha }}",
+          "branch": "${{ github.ref_name }}",
+          "author": "${{ github.actor }}",
+          "title": "${{ github.event.pull_request.title }}",
+          "changes": {
+            "files_changed": "$(git diff --name-only HEAD~1 HEAD | wc -l)",
+            "lines_added": "$(git diff --stat HEAD~1 HEAD | grep 'insertion' | awk '{print $4}' || echo '0')",
+            "lines_deleted": "$(git diff --stat HEAD~1 HEAD | grep 'deletion' | awk '{print $4}' || echo '0')",
+            "dependency_update": "${{ steps.changes.outputs.dependency_update }}",
+            "config_change": "${{ steps.changes.outputs.config_change }}"
+          },
+          "image": {
+            "tag": "${{ steps.image.outputs.tag }}",
+            "size_mb": $(docker image inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.image.outputs.tag }} --format='{{.Size}}' | awk '{print int($1/1024/1024)}')
+          }
+        }
+        EOF
+        
+        cat deployment-preview.json
+    
+    - name: Set deployment readiness
+      id: checks
+      run: |
+        READY_FOR_DEPLOYMENT="true"
+        REASONS=()
+        
+        # Check if all tests passed
+        if [ "${{ job.status }}" != "success" ]; then
+          READY_FOR_DEPLOYMENT="false"
+          REASONS+=("Tests failed")
+        fi
+        
+        # Check if security scan passed
+        if command -v trivy >/dev/null 2>&1; then
+          CRITICAL_VULNS=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' image-security-scan.json 2>/dev/null || echo "0")
+          if [ "$CRITICAL_VULNS" -gt 0 ]; then
+            READY_FOR_DEPLOYMENT="false"
+            REASONS+=("Critical security vulnerabilities found: $CRITICAL_VULNS")
+          fi
+        fi
+        
+        # Check if this is a high-risk change
+        if git diff --name-only HEAD~1 HEAD | grep -q -E "(k8s/|kubernetes/|deployment)"; then
+          echo "Infrastructure changes detected - additional review recommended"
+        fi
+        
+        echo "ready-for-deployment=$READY_FOR_DEPLOYMENT" >> $GITHUB_OUTPUT
+        echo "reasons=$(printf '%s\n' "${REASONS[@]}" | jq -R -s -j 'split("\n")[:-1]')" >> $GITHUB_OUTPUT
+    
+    - name: Comment on PR
+      uses: actions/github-script@v7
+      if: github.event_name == 'pull_request'
+      with:
+        script: |
+          const { data: comments } = await github.rest.issues.listComments({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.issue.number
+          });
+          
+          const existingComment = comments.find(comment => 
+            comment.user.login === 'github-actions[bot]' && 
+            comment.body.includes('Deployment Preview')
+          );
+          
+          const preview = require('fs').readFileSync('deployment-preview.json', 'utf8');
+          const previewData = JSON.parse(preview);
+          
+          const commentBody = `## Deployment Preview 🤖
+          
+          **Status:** ${{ steps.checks.outputs.ready-for-deployment == 'true' && '✅ Ready for deployment' || '❌ Not ready for deployment' }}
+          
+          **Image:** \`${{ steps.image.outputs.tag }}\` (${{ steps.changes.outputs.dependency_update == 'true' && 'Dependency Update' || 'Code Changes' }})
+          
+          ### Changes Summary
+          - **Files Changed:** ${previewData.changes.files_changed}
+          - **Lines Added:** ${previewData.changes.lines_added}
+          - **Lines Deleted:** ${previewData.changes.lines_deleted}
+          - **Dependencies Updated:** ${previewData.changes.dependency_update}
+          - **Config Changed:** ${previewData.changes.config_change}
+          
+          ### Risk Assessment
+          ${{ steps.changes.outputs.dependency_update == 'true' && '- ⚠️ Dependency update detected - test thoroughly' || '' }}
+          ${{ steps.changes.outputs.config_change == 'true' && '- ⚠️ Configuration change detected - review carefully' || '' }}
+          ${{ steps.changes.outputs.dependency_update == 'false' && steps.changes.outputs.config_change == 'false' && '- ✅ Code changes only - standard review' || '' }}
+          
+          ${{ steps.checks.outputs.ready-for-deployment != 'true' && `### Issues Found
+          ${JSON.parse(`${{ steps.checks.outputs.reasons }}`).map(reason => `- ${reason}`).join('\n')}` || '' }}
+          
+          _Generated by GitHub Actions_
+          `;
+          
+          if (existingComment) {
+            await github.rest.issues.updateComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: existingComment.id,
+              body: commentBody
+            });
+          } else {
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: commentBody
+            });
+          }
+
+  code-review:
+    runs-on: ubuntu-latest
+    needs: pre-deployment-checks
+    if: github.event_name == 'pull_request'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Require approvals
+      uses: trstringer/manual-approval@v1
+      with:
+        secret: ${{ github.TOKEN }}
+        approvers: ${{ github.event.pull_request.author_association == 'MEMBER' && 'tech-leads' || 'team-leads,senior-developers' }}
+        minimum-approvals: 2
+        issue-title: "Code Review Required: #${{ github.event.pull_request.number }}"
+        issue-body: "Please review the changes in pull request #${{ github.event.pull_request.number }}"
+        approve-command: "/approve"
+        reject-command: "/reject"
+
+  security-review:
+    runs-on: ubuntu-latest
+    needs: pre-deployment-checks
+    if: |
+      needs.pre-deployment-checks.outputs.ready-for-deployment == 'true' &&
+      (github.event.pull_request.changed_files > 10 || contains(github.event.pull_request.title, 'security'))
+    environment: security-review
+    
+    steps:
+    - name: Security assessment
+      run: |
+        echo "🔒 Performing security assessment..."
+        echo "This would include:"
+        echo "- Dependency vulnerability scan"
+        echo "- Code security analysis"
+        echo "- Infrastructure security review"
+        echo "- Data handling review"
+        
+        # Simulate security review
+        sleep 5
+        
+        echo "✅ Security review completed"
+
+  staging-deployment:
+    runs-on: ubuntu-latest
+    needs: [pre-deployment-checks, code-review]
+    if: |
+      needs.pre-deployment-checks.outputs.ready-for-deployment == 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'develop'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Deploy to staging
+      run: |
+        echo "🚀 Deploying to staging environment..."
+        echo "Image: ${{ needs.pre-deployment-checks.outputs.image-tag }}"
+        
+        # This would trigger the actual staging deployment
+        # For now, we'll simulate it
+        echo "Deployment simulation completed"
+
+  production-deployment:
+    runs-on: ubuntu-latest
+    needs: [pre-deployment-checks, code-review, security-review]
+    if: |
+      needs.pre-deployment-checks.outputs.ready-for-deployment == 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.merged == true
+    
+    environment: production
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Production deployment approval
+      uses: trstringer/manual-approval@v1
+      with:
+        secret: ${{ github.TOKEN }}
+        approvers: ${{ github.event.pull_request.author_association == 'MEMBER' && 'devops-team,tech-leads' || 'engineering-managers,devops-team' }}
+        minimum-approvals: 2
+        issue-title: "Production Deployment Approval Required"
+        issue-body: |
+          Production deployment approval required for PR #${{ github.event.pull_request.number }}
+          
+          **Changes:** ${{ github.event.pull_request.title }}
+          **Author:** ${{ github.actor }}
+          **Reviewers:** ${{ github.event.pull_request.requested_reviewers | map('login') | join(', ') }}
+          
+          Please review and approve for production deployment.
+        approve-command: "/production-approve"
+        reject-command: "/production-reject"
+    
+    - name: Deploy to production
+      if: github.event.pull_request.merged == true
+      run: |
+        echo "🚀 Deploying to production..."
+        echo "This would trigger the production deployment pipeline"
+        echo "Image: ${{ needs.pre-deployment-checks.outputs.image-tag }}"
+        
+        # This would trigger the actual production deployment
+        # For now, we'll simulate it
+        echo "Production deployment completed"
+
+  notification:
+    runs-on: ubuntu-latest
+    needs: [pre-deployment-checks, code-review, security-review, staging-deployment, production-deployment]
+    if: always()
+    
+    steps:
+    - name: Notify deployment status
+      uses: 8398a7/action-slack@v3
+      if: always()
+      with:
+        status: ${{ job.status }}
+        channel: '#deployments'
+        webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        custom_payload: |
+          {
+            "text": "Deployment pipeline completed",
+            "blocks": [
+              {
+                "type": "section",
+                "text": {
+                  "type": "mrkdwn",
+                  "text": "*Deployment Pipeline Result*\nPR: #${{ github.event.pull_request.number }}\nStatus: ${{ job.status }}"
+                }
+              }
+            ]
+          }

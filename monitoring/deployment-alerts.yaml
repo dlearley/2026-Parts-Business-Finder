@@ -1,0 +1,266 @@
+# Deployment Alert Rules for Prometheus
+# These alerts monitor deployment health and trigger automatic actions
+
+groups:
+- name: deployment.rules
+  rules:
+  
+  # Alert when deployment health check fails
+  - alert: DeploymentHealthCheckFailed
+    expr: deployment_health_check_failed > 0
+    for: 2m
+    labels:
+      severity: critical
+      deployment: "true"
+    annotations:
+      summary: "Deployment health check failed"
+      description: "Health check failed for deployment {{ $labels.deployment }} in namespace {{ $labels.namespace }}"
+      action: "Trigger automatic rollback"
+      runbook: "https://runbooks.company.com/deployment-health-failure"
+  
+  # Alert when error rate is high during deployment
+  - alert: HighErrorRateDuringDeployment
+    expr: |
+      (
+        sum(rate(http_requests_total{status=~"5.."}[5m])) by (service) /
+        sum(rate(http_requests_total[5m])) by (service)
+      ) * 100 > 1.0
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+      phase: "monitoring"
+    annotations:
+      summary: "Error rate > 1% during deployment"
+      description: "Error rate is {{ $value }}% for service {{ $labels.service }} - exceeds threshold"
+      action: "Auto-rollback if canary, switch to blue if blue-green"
+      runbook: "https://runbooks.company.com/high-error-rate"
+  
+  # Alert when latency P99 is high during deployment
+  - alert: HighLatencyDuringDeployment
+    expr: |
+      histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (service, le)) * 1000 > 250
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+      phase: "monitoring"
+    annotations:
+      summary: "P99 latency > 250ms during deployment"
+      description: "P99 latency is {{ $value }}ms for service {{ $labels.service }} - exceeds SLA"
+      action: "Investigate, may need rollback"
+      runbook: "https://runbooks.company.com/high-latency"
+  
+  # Alert when deployment is taking too long
+  - alert: DeploymentTimeout
+    expr: deployment_duration_seconds > 1800
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+    annotations:
+      summary: "Deployment timeout"
+      description: "Deployment {{ $labels.deployment }} has been running for {{ $value }} seconds - may be stuck"
+      action: "Check deployment status and logs"
+      runbook: "https://runbooks.company.com/deployment-timeout"
+  
+  # Alert when canary deployment metrics are concerning
+  - alert: CanaryMetricsConcerning
+    expr: |
+      (
+        sum(rate(http_requests_total{version="canary"}[5m])) by (service) /
+        sum(rate(http_requests_total[5m])) by (service)
+      ) * 100 > 5
+    for: 10m
+    labels:
+      severity: warning
+      deployment: "true"
+      strategy: "canary"
+    annotations:
+      summary: "Canary traffic unexpectedly high"
+      description: "Canary is receiving {{ $value }}% of traffic for {{ $labels.service }}"
+      action: "Verify traffic split configuration"
+      runbook: "https://runbooks.company.com/canary-traffic"
+  
+  # Alert when rollback is triggered
+  - alert: RollbackTriggered
+    expr: rollback_initiated == 1
+    for: 0m
+    labels:
+      severity: critical
+      deployment: "true"
+    annotations:
+      summary: "Automatic rollback triggered"
+      description: "Rollback initiated for {{ $labels.deployment }} in namespace {{ $labels.namespace }}"
+      action: "Investigate cause and monitor rollback process"
+      runbook: "https://runbooks.company.com/rollback-triggered"
+
+- name: infrastructure.rules
+  rules:
+  
+  # Alert when pods are not ready during deployment
+  - alert: PodNotReadyDuringDeployment
+    expr: |
+      kube_pod_status_ready{condition="false"} > 0
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+    annotations:
+      summary: "Pods not ready during deployment"
+      description: "{{ $value }} pods not ready for deployment {{ $labels.deployment }}"
+      action: "Check pod logs and resource availability"
+      runbook: "https://runbooks.company.com/pods-not-ready"
+  
+  # Alert when HPA is scaling during deployment
+  - alert: HPAScalingDuringDeployment
+    expr: |
+      kube_horizontalpodautoscaler_status_current_replicas > kube_horizontalpodautoscaler_status_desired_replicas
+    for: 10m
+    labels:
+      severity: info
+      deployment: "true"
+    annotations:
+      summary: "HPA scaling during deployment"
+      description: "HPA is actively scaling deployment {{ $labels.hpa }}"
+      action: "Monitor for potential resource issues"
+      runbook: "https://runbooks.company.com/hpa-scaling"
+  
+  # Alert when database connections are high
+  - alert: HighDatabaseConnections
+    expr: database_connections_active > 80
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+    annotations:
+      summary: "High database connection count"
+      description: "Database has {{ $value }} active connections"
+      action: "Monitor database performance and connection pooling"
+      runbook: "https://runbooks.company.com/high-db-connections"
+
+- name: blue-green.rules
+  rules:
+  
+  # Alert when blue-green switch fails
+  - alert: BlueGreenSwitchFailed
+    expr: blue_green_switch_failed == 1
+    for: 0m
+    labels:
+      severity: critical
+      deployment: "true"
+      strategy: "blue-green"
+    annotations:
+      summary: "Blue-green environment switch failed"
+      description: "Failed to switch from {{ $labels.current_env }} to {{ $labels.target_env }} environment"
+      action: "Manually investigate switch and verify endpoints"
+      runbook: "https://runbooks.company.com/blue-green-switch-failed"
+  
+  # Alert when blue environment health degrades
+  - alert: BlueEnvironmentHealthDegraded
+    expr: environment_health_score{environment="blue"} < 70
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+      strategy: "blue-green"
+    annotations:
+      summary: "Blue environment health degraded"
+      description: "Blue environment health score: {{ $value }}"
+      action: "Monitor blue environment for rollback readiness"
+      runbook: "https://runbooks.company.com/blue-environment-health"
+
+- name: canary.rules
+  rules:
+  
+  # Alert when canary promotion fails
+  - alert: CanaryPromotionFailed
+    expr: canary_promotion_failed == 1
+    for: 0m
+    labels:
+      severity: critical
+      deployment: "true"
+      strategy: "canary"
+    annotations:
+      summary: "Canary promotion failed"
+      description: "Canary promotion to {{ $labels.traffic_percentage }}% failed"
+      action: "Check canary metrics and rollback if necessary"
+      runbook: "https://runbooks.company.com/canary-promotion-failed"
+  
+  # Alert when canary metrics violate promotion criteria
+  - alert: CanaryPromotionCriteriaViolated
+    expr: |
+      (
+        sum(rate(http_requests_total{version="canary",status=~"5.."}[5m])) by (service) /
+        sum(rate(http_requests_total{version="canary"}[5m])) by (service)
+      ) * 100 > 1.0
+    for: 5m
+    labels:
+      severity: warning
+      deployment: "true"
+      strategy: "canary"
+    annotations:
+      summary: "Canary promotion criteria violated"
+      description: "Canary error rate {{ $value }}% exceeds promotion threshold"
+      action: "Stop promotion and investigate canary issues"
+      runbook: "https://runbooks.company.com/canary-criteria-violated"
+
+- name: notification.rules
+  rules:
+  
+  # Alert for successful deployment completion
+  - alert: DeploymentSuccessful
+    expr: deployment_completed == 1
+    for: 0m
+    labels:
+      severity: info
+      deployment: "true"
+    annotations:
+      summary: "Deployment completed successfully"
+      description: "Deployment {{ $labels.deployment }} completed in {{ $value }} seconds"
+      action: "Update deployment status and notify team"
+      runbook: "https://runbooks.company.com/deployment-successful"
+  
+  # Alert for deployment start
+  - alert: DeploymentStarted
+    expr: deployment_started == 1
+    for: 0m
+    labels:
+      severity: info
+      deployment: "true"
+    annotations:
+      summary: "Deployment started"
+      description: "Starting deployment of {{ $labels.version }} using {{ $labels.strategy }} strategy"
+      action: "Monitor deployment progress"
+      runbook: "https://runbooks.company.com/deployment-started"
+
+# Recording rules for deployment metrics
+- name: deployment.recording_rules
+  rules:
+  
+  # Calculate deployment health score
+  - record: deployment_health_score
+    expr: |
+      (
+        (100 - (sum(rate(http_requests_total{status=~"5.."}[5m])) by (service) / sum(rate(http_requests_total[5m])) by (service)) * 100) * 0.4 +
+        (100 - (histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (service, le)) * 1000 / 250) * 100) * 0.3 +
+        (100 - (sum(container_cpu_usage_seconds_total{pod=~"parts-finder-api.*"}) / sum(container_spec_cpu_quota{pod=~"parts-finder-api.*"}) * 100)) * 0.3
+      )
+  
+  # Calculate canary traffic percentage
+  - record: canary_traffic_percentage
+    expr: |
+      sum(rate(http_requests_total{version="canary"}[5m])) by (service) /
+      sum(rate(http_requests_total[5m])) by (service) * 100
+  
+  # Calculate blue-green environment status
+  - record: blue_green_active_environment
+    expr: |
+      max(
+        kube_deployment_status_replicas_unavailable{deployment=~".*blue.*"} == 0
+      )
+  
+  # Calculate deployment duration
+  - record: deployment_duration_seconds
+    expr: |
+      time() - deployment_start_time_seconds
