@@ -1,0 +1,54 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: 'Deployment or Rollout name'
+        required: true
+        default: 'dpv'
+      mode:
+        description: 'Rollback mode'
+        required: true
+        default: 'kubernetes'
+        type: choice
+        options:
+          - kubernetes
+          - argo-rollouts
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        if: secrets.KUBE_CONFIG != ''
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.29.0'
+
+      - name: Execute rollback
+        if: secrets.KUBE_CONFIG != ''
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          echo "$KUBE_CONFIG" | base64 -d > kubeconfig
+          export KUBECONFIG="$PWD/kubeconfig"
+
+          if [ "${{ inputs.mode }}" = "argo-rollouts" ]; then
+            kubectl argo rollouts undo "${{ inputs.workload }}"
+            kubectl argo rollouts status "${{ inputs.workload }}" --timeout=180s
+          else
+            kubectl rollout undo "deployment/${{ inputs.workload }}"
+            kubectl rollout status "deployment/${{ inputs.workload }}" --timeout=180s
+          fi
+
+      - name: Note
+        if: secrets.KUBE_CONFIG == ''
+        run: |
+          echo "KUBE_CONFIG not configured; rollback requires cluster access."
