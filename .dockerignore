@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+.git
+
+# source not needed at runtime build context
+
+npm-debug.log*
+
+# docs / misc
+docs
+k8s
+
+# local data
+data
+.env

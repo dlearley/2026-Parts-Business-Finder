@@ -1,0 +1,57 @@
+name: Deploy (staging)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Pre-deployment checks
+        run: npm run predeploy:check
+
+      - name: Run schema migrations
+        run: npm run db:migrate
+
+      - name: Configure kubectl
+        if: secrets.KUBE_CONFIG != ''
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.29.0'
+
+      - name: Deploy manifests
+        if: secrets.KUBE_CONFIG != ''
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          echo "$KUBE_CONFIG" | base64 -d > kubeconfig
+          export KUBECONFIG="$PWD/kubeconfig"
+          kubectl apply -f k8s/base
+          kubectl rollout status deployment/dpv --timeout=180s
+
+      - name: Post-deploy smoke tests
+        if: vars.STAGING_BASE_URL != ''
+        run: npm run smoke:remote -- "${{ vars.STAGING_BASE_URL }}"
+
+      - name: Note
+        if: secrets.KUBE_CONFIG == ''
+        run: |
+          echo "KUBE_CONFIG not configured; skipping cluster deployment steps."
