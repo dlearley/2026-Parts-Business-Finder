@@ -1,0 +1,299 @@
+# Docker Compose for PostgreSQL 15 HA Infrastructure
+# Complete stack including database, replicas, monitoring, and backup
+
+version: '3.8'
+
+services:
+  # Primary PostgreSQL Database
+  postgres-primary:
+    image: postgres:15-alpine
+    container_name: postgres-primary
+    hostname: primary-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-application_db}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres123}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --data-checksums"
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-primary-data:/var/lib/postgresql/data
+      - ./config/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./config/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/init-primary.sh:/docker-entrypoint-initdb.d/init-primary.sh:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-application_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      - "prometheus.io/scrape=true"
+      - "prometheus.io/port=9187"
+      - "prometheus.io/path=/metrics"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2'
+        reservations:
+          memory: 2G
+          cpus: '1'
+
+  # PostgreSQL Replica 1
+  postgres-replica-1:
+    image: postgres:15-alpine
+    container_name: postgres-replica-1
+    hostname: replica-db-1
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-application_db}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres123}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-replica-1-data:/var/lib/postgresql/data
+      - ./config/postgresql.replica.conf:/etc/postgresql/postgresql.conf:ro
+      - ./docker/init-replica.sh:/docker-entrypoint-initdb.d/init-replica.sh:ro
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    ports:
+      - "5433:5432"
+    networks:
+      - db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-application_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    labels:
+      - "prometheus.io/scrape=true"
+      - "prometheus.io/port=9187"
+      - "prometheus.io/path=/metrics"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2'
+        reservations:
+          memory: 2G
+          cpus: '1'
+
+  # PostgreSQL Replica 2
+  postgres-replica-2:
+    image: postgres:15-alpine
+    container_name: postgres-replica-2
+    hostname: replica-db-2
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-application_db}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres123}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-replica-2-data:/var/lib/postgresql/data
+      - ./config/postgresql.replica.conf:/etc/postgresql/postgresql.conf:ro
+      - ./docker/init-replica.sh:/docker-entrypoint-initdb.d/init-replica.sh:ro
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    ports:
+      - "5434:5432"
+    networks:
+      - db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-application_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    labels:
+      - "prometheus.io/scrape=true"
+      - "prometheus.io/port=9187"
+      - "prometheus.io/path=/metrics"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2'
+        reservations:
+          memory: 2G
+          cpus: '1'
+
+  # PgBouncer Connection Pool
+  pgbouncer:
+    image: pgbouncer/pgbouncer:1.21
+    container_name: pgbouncer
+    hostname: pgbouncer
+    restart: unless-stopped
+    environment:
+      DATABASES_HOST: postgres-primary
+      DATABASES_PORT: 5432
+      DATABASES_DBNAME: ${DB_NAME:-application_db}
+      DATABASES_USER: ${DB_USERNAME:-postgres}
+      DATABASES_PASSWORD: ${DB_PASSWORD:-postgres123}
+    volumes:
+      - ./config/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./config/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    ports:
+      - "6432:6432"
+    depends_on:
+      - postgres-primary
+      - postgres-replica-1
+      - postgres-replica-2
+    networks:
+      - db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -p 6432 -U ${DB_USERNAME:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      - "prometheus.io/scrape=true"
+      - "prometheus.io/port=9127"
+      - "prometheus.io/path=/metrics"
+
+  # PostgreSQL Prometheus Exporter
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.14.0
+    container_name: postgres-exporter
+    hostname: postgres-exporter
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${DB_USERNAME:-postgres}:${DB_PASSWORD:-postgres123}@postgres-primary:5432/postgres?sslmode=disable"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    ports:
+      - "9187:9187"
+    networks:
+      - db-network
+    command:
+      - '--config.file=/etc/postgres-exporter/queries.yaml'
+    volumes:
+      - ./monitoring/postgres-exporter-queries.yml:/etc/postgres-exporter/queries.yaml:ro
+
+  # Prometheus Monitoring
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: prometheus
+    hostname: prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    volumes:
+      - prometheus-data:/prometheus
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/postgres-rules.yml:/etc/prometheus/postgres-rules.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - db-network
+
+  # Grafana for Visualization
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: grafana
+    hostname: grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
+      GF_INSTALL_PLUGINS: grafana-piechart-panel
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - db-network
+
+  # Backup Service
+  backup-service:
+    image: alpine:3.18
+    container_name: backup-service
+    hostname: backup-service
+    restart: unless-stopped
+    command: ["/bin/sh", "-c", "while true; do sleep 86400; done"]
+    volumes:
+      - ./scripts/backup:/scripts/backup:ro
+      - ./config:/etc/db-backup:ro
+      - ./backup-data:/backup:rw
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - db-network
+    environment:
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - S3_BUCKET=${S3_BUCKET}
+    labels:
+      - "backup.enabled=true"
+      - "backup.schedule=0 3 * * *"  # Daily at 3 AM
+
+  # Patroni for High Availability
+  patroni:
+    image: patroni:latest
+    container_name: patroni-ha
+    hostname: patroni-ha
+    restart: unless-stopped
+    environment:
+      PATRONI_NAME: postgres-primary
+      PATRONI_SCOPE: postgres-ha-cluster
+      PATRONI_NAMESPACE: /db
+      PATRONI_DCS_MODE: kubernetes
+      PATRONI_LOG_LEVEL: INFO
+      PATRONI_POSTGRESQL_LISTEN: 0.0.0.0:5432
+      PATRONI_RESTAPI_LISTEN: 0.0.0.0:8008
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/pgdata
+    volumes:
+      - patroni-data:/var/lib/postgresql/data
+      - ./config/patroni.yml:/etc/patroni.yml:ro
+    depends_on:
+      - postgres-primary
+    ports:
+      - "8008:8008"
+    networks:
+      - db-network
+    labels:
+      - "prometheus.io/scrape=true"
+      - "prometheus.io/port=8008"
+      - "prometheus.io/path=/metrics"
+
+volumes:
+  postgres-primary-data:
+    driver: local
+  postgres-replica-1-data:
+    driver: local
+  postgres-replica-2-data:
+    driver: local
+  patroni-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  backup-staging:
+    driver: local
+
+networks:
+  db-network:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.20.0.0/16

@@ -1,0 +1,362 @@
+# PostgreSQL Prometheus Exporter Configuration
+# Monitors PostgreSQL metrics for HIGH availability and backup status
+
+# Global configuration
+scrape_configs:
+  - job_name: 'postgresql-primary'
+    static_configs:
+      - targets: ['localhost:9187']
+        labels:
+          instance: 'postgresql_primary'
+          region: 'us-east-1'
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: /metrics
+    
+    # PostgreSQL connection parameters
+    params:
+      host: ['localhost']
+      port: ['5432']
+      user: ['postgres']
+      password: ['${DB_PASSWORD}']
+      database: ['postgres']
+      sslmode: ['disable']
+      
+  - job_name: 'postgresql-replicas'
+    static_configs:
+      - targets: ['replica1:9187', 'replica2:9187']
+        labels:
+          region: 'us-east-1'
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: /metrics
+
+  - job_name: 'pgbouncer'
+    static_configs:
+      - targets: ['localhost:9127']
+        labels:
+          instance: 'pgbouncer'
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: /metrics
+
+  - job_name: 'backup-status'
+    static_configs:
+      - targets: ['localhost:9351']
+        labels:
+          component: 'backup_system'
+    scrape_interval: 60s
+    scrape_timeout: 30s
+    metrics_path: /metrics
+
+# Custom PostgreSQL metrics to collect
+pg_exporter:
+  # Query specific metrics
+  queries:
+    # Replication metrics
+    pg_replication:
+      query: |
+        SELECT
+          usename,
+          application_name,
+          client_addr,
+          state,
+          sync_state,
+          pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn)) as sent_lag,
+          pg_size_pretty(pg_wal_lsn_diff(sent_lsn, flush_lsn)) as flush_lag,
+          pg_size_pretty(pg_wal_lsn_diff(flush_lsn, replay_lsn)) as replay_lag
+        FROM pg_stat_replication
+      metrics:
+        - usename:
+            usage: "LABEL"
+            description: "Replication user"
+        - application_name:
+            usage: "LABEL"
+            description: "Application name"
+        - state:
+            usage: "LABEL"
+            description: "Replication state"
+        - sync_state:
+            usage: "LABEL"
+            description: "Sync state"
+        - sent_lag:
+            usage: "GAUGE"
+            description: "WAL sent lag"
+        - flush_lag:
+            usage: "GAUGE"
+            description: "WAL flush lag"
+        - replay_lag:
+            usage: "GAUGE"
+            description: "WAL replay lag"
+
+    # Replication lag (critical for HA)
+    pg_replication_lag:
+      query: |
+        SELECT
+          CASE 
+            WHEN NOT pg_is_in_recovery() THEN 0
+            ELSE EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp()))
+          END as lag_seconds,
+          pg_is_in_recovery() as is_replica
+      metrics:
+        - lag_seconds:
+            usage: "GAUGE"
+            description: "Replication lag in seconds"
+        - is_replica:
+            usage: "GAUGE"
+            description: "Is this a replica"
+
+    # Database size and growth
+    pg_database_size:
+      query: |
+        SELECT
+          datname as database_name,
+          pg_database_size(datname) as size_bytes,
+          age(pg_stat_file('base/'||oid||'/PG_VERSION').modification) as age_seconds
+        FROM pg_database
+        WHERE datistemplate = false
+      metrics:
+        - database_name:
+            usage: "LABEL"
+            description: "Database name"
+        - size_bytes:
+            usage: "GAUGE"
+            description: "Database size in bytes"
+        - age_seconds:
+            usage: "GAUGE"
+            description: "Database age in seconds"
+
+    # Table bloat - critical for performance
+    pg_table_bloat:
+      query: |
+        SELECT
+          current_database() as database_name,
+          schemaname,
+          tablename,
+          ROUND((CASE WHEN otta=0 OR sml.relpages=0 THEN 0.0 
+                     ELSE sml.relpages/otta::numeric END),1) AS bloat_ratio,
+          pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) AS total_size
+        FROM (
+          SELECT schemaname, tablename, cc.relpages, bs,
+            CEIL((cc.reltuples*((datahdr+ma-
+              (CASE WHEN datahdr%ma=0 THEN ma ELSE datahdr%ma END))+nullhdr2+4))/(bs-20::float)) AS otta
+          FROM (
+            SELECT ma, bs, schemaname, tablename, 
+              (datawidth+(hdr+ma-(case when hdr%ma=0 THEN ma ELSE hdr%ma END)))::numeric AS datahdr,
+              (maxfracsum*(nullhdr+ma-(case when nullhdr%ma=0 THEN ma ELSE nullhdr%ma END))) AS nullhdr2,
+              reltuples, relpages, x, y
+            FROM (
+              SELECT schemaname, tablename, hdr, ma, bs,
+                SUM((1-null_frac)*avg_width) AS datawidth,
+                MAX(null_frac) AS maxfracsum,
+                hdr+(
+                  SELECT 1+count(*)/8
+                  FROM pg_stats s2
+                  WHERE null_frac<>0 AND s2.schemaname = s.schemaname AND s2.tablename = s.tablename
+                ) AS nullhdr,
+                reltuples, relpages, x, y
+              FROM (
+                SELECT schemaname, tablename, reltuples, relpages, x, y,
+                  23 AS hdr, 8 AS ma, 8192 AS bs
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                CROSS JOIN LATERAL (
+                  SELECT cardinality(reltuples)::int AS x, cardinality(relpages)::int AS y
+                ) AS xy
+                WHERE c.relkind='r'
+              ) s
+            ) s
+          ) sml
+        ) bloated_tables
+        WHERE sml.relpages - otta > 24
+      metrics:
+        - database_name:
+            usage: "LABEL"
+            description: "Database name"
+        - schemaname:
+            usage: "LABEL"
+            description: "Schema name"
+        - tablename:
+            usage: "LABEL"
+            description: "Table name"
+        - bloat_ratio:
+            usage: "GAUGE"
+            description: "Table bloat ratio"
+        - total_size:
+            usage: "LABEL"
+            description: "Total table size"
+
+    # Connection pool metrics
+    pg_stat_activity_count:
+      query: |
+        SELECT
+          datname,
+          usename,
+          state,
+          COUNT(*) as count,
+          EXTRACT(EPOCH FROM MAX(now() - xact_start)) as max_xact_duration
+        FROM pg_stat_activity
+        WHERE pid <> pg_backend_pid()
+        GROUP BY datname, usename, state
+      metrics:
+        - datname:
+            usage: "LABEL"
+            description: "Database name"
+        - usename:
+            usage: "LABEL"
+            description: "Username"
+        - state:
+            usage: "LABEL"
+            description: "Connection state"
+        - count:
+            usage: "GAUGE"
+            description: "Number of connections"
+        - max_xact_duration:
+            usage: "GAUGE"
+            description: "Max transaction duration"
+
+    # Backup status metrics
+    pg_backup_last_success:
+      query: |
+        SELECT
+          'last_full_backup' as metric,
+          EXTRACT(EPOCH FROM (now() - MAX(backup_start))) as seconds_ago
+        FROM pg_stat_backup
+        WHERE backup_start > now() - interval '30 days'
+        
+        UNION ALL
+        
+        SELECT
+          'backup_count_24h',
+          COUNT(*) as count
+        FROM pg_stat_backup
+        WHERE backup_start > now() - interval '24 hours'
+      metrics:
+        - metric:
+            usage: "LABEL"
+            description: "Backup metric name"
+        - seconds_ago:
+            usage: "GAUGE"
+            description: "Seconds since backup"
+
+  # Connection settings
+  host: "${DB_HOST}"
+  port: "${DB_PORT}"
+  user: "${DB_USERNAME}"
+  password: "${DB_PASSWORD}"
+  database: "${DB_NAME}"
+  sslmode: "disable"
+  timeout: "10s"
+
+# Alerting rules
+groups:
+  - name: postgresql_high_availability
+    interval: 15s
+    rules:
+      # Critical - Replication lag
+      - alert: PostgreSQLReplicationLag
+        expr: pg_replication_lag > 5
+        for: 30s
+        labels:
+          severity: critical
+          component: replication
+        annotations:
+          summary: "PostgreSQL replication lag is high"
+          description: "Replication lag is {{ $value }} seconds on {{ $labels.instance }}"
+          
+      # Critical - Primary down
+      - alert: PostgreSQLPrimaryDown
+        expr: up{job="postgresql-primary"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "PostgreSQL primary is down"
+          description: "PostgreSQL primary has been down for more than 30 seconds"
+          
+      # High - Replica down
+      - alert: PostgreSQLReplicaDown
+        expr: up{job="postgresql-replicas"} == 0
+        for: 1m
+        labels:
+          severity: high
+          component: replication
+        annotations:
+          summary: "PostgreSQL replica is down"
+          description: "PostgreSQL replica {{ $labels.instance }} has been down for more than 1 minute"
+          
+      # High - Connection pool exhaustion
+      - alert: PostgreSQLConnectionPoolExhausted
+        expr: pg_stat_activity_count > 450
+        for: 5m
+        labels:
+          severity: high
+          component: connection_pool
+        annotations:
+          summary: "PostgreSQL connection pool nearing exhaustion"
+          description: "Connection count is {{ $value }} on {{ $labels.datname }}"
+          
+      # Warning - High bloat
+      - alert: PostgreSQLTableBloatHigh
+        expr: pg_table_bloat > 2.0
+        for: 1h
+        labels:
+          severity: warning
+          component: performance
+        annotations:
+          summary: "PostgreSQL table bloat is high"
+          description: "Table {{ $labels.schemaname }}.{{ $labels.tablename }} has bloat ratio {{ $value }}"
+          
+      # Warning - Backup too old
+      - alert: PostgreSQLBackupTooOld
+        expr: pg_backup_last_success > (24 * 60 * 60)  # 24 hours
+        for: 1h
+        labels:
+          severity: warning
+          component: backup
+        annotations:
+          summary: "PostgreSQL backup is too old"
+          description: "No successful backup in {{ $value }} seconds"
+          
+  - name: postgresql_performance
+    interval: 30s
+    rules:
+      # Warning - Long running transactions
+      - alert: PostgreSQLLongRunningTransactions
+        expr: max(pg_stat_activity_max_xact_duration) > 300  # 5 minutes
+        for: 2m
+        labels:
+          severity: warning
+          component: performance
+        annotations:
+          summary: "Long running transactions detected"
+          description: "Maximum transaction duration is {{ $value }} seconds"
+          
+      # Warning - Cache hit ratio low
+      - alert: PostgreSQLCacheHitRatioLow
+        expr: rate(pg_stat_database_blks_hit[5m]) / (rate(pg_stat_database_blks_hit[5m]) + rate(pg_stat_database_blks_read[5m])) < 0.95
+        for: 10m
+        labels:
+          severity: warning
+          component: performance
+        annotations:
+          summary: "PostgreSQL cache hit ratio is low"
+          description: "Cache hit ratio is {{ $value | humanizePercentage }}"
+
+# Recording rules for trending
+groups:
+  - name: postgresql_trends
+    interval: 1m
+    rules:
+      - record: postgresql:replication_lag_trend
+        expr: avg_over_time(pg_replication_lag[5m])
+        
+      - record: postgresql:query_duration_avg
+        expr: avg_over_time(pg_stat_activity_max_xact_duration[5m])
+        
+      - record: postgresql:connection_count_avg
+        expr: avg_over_time(pg_stat_activity_count[5m])
+        
+      - record: postgresql:database_growth_rate
+        expr: rate(pg_database_size_bytes[1h])

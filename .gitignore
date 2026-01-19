@@ -1,0 +1,76 @@
+# PostgreSQL HA Infrastructure - Git Ignore Patterns
+
+# Environment and configuration
+.env
+*.env
+*.env.local
+*.config.local
+tfplan
+tfplan.*
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Data directories
+data/
+postgres-primary-data/
+postgres-replica-*-data/
+patroni-data/
+backup-data/
+backup-storage/
+
+# Logs
+logs/
+*.log
+db-backup-*.log
+failover-recovery-*.log
+pitr-recovery-*.log
+
+# Temporary files
+tmp/
+tmp/
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# IDE and editor files
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Backup and dump files
+*.dump
+*.backup
+*.sql
+*.dump.gz
+*.sql.gz
+
+# Certificate and key files
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Node modules
+node_modules/
+
+# Build artifacts
+build/
+dist/
+target/
