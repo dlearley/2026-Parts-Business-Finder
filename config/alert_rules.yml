@@ -1,0 +1,145 @@
+groups:
+  - name: parts_finder_alerts
+    rules:
+      # Critical Alerts
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{status_code=~"5.."}[5m]) > 0.05
+        for: 30s
+        labels:
+          severity: critical
+          service: api-gateway
+        annotations:
+          summary: "High error rate detected"
+          description: "API error rate is {{ $value | humanizePercentage }} for the last 5 minutes"
+
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 1m
+        labels:
+          severity: critical
+          service: api-gateway
+        annotations:
+          summary: "High API latency detected"
+          description: "95th percentile latency is {{ $value }}s"
+
+      - alert: ServiceDown
+        expr: up{job="parts-finder-api"} == 0
+        for: 0s
+        labels:
+          severity: critical
+          service: api-gateway
+        annotations:
+          summary: "Parts Finder API is down"
+          description: "Service has been down for more than 0 seconds"
+
+      # High Priority Alerts
+      - alert: DatabaseConnectionHigh
+        expr: database_connections_active / database_connections_max > 0.8
+        for: 2m
+        labels:
+          severity: high
+          service: database
+        annotations:
+          summary: "High database connection usage"
+          description: "Database connection usage is {{ $value | humanizePercentage }}"
+
+      - alert: CacheHitRateLow
+        expr: rate(cache_hits_total[5m]) / (rate(cache_hits_total[5m]) + rate(cache_misses_total[5m])) < 0.8
+        for: 5m
+        labels:
+          severity: high
+          service: cache
+        annotations:
+          summary: "Low cache hit rate"
+          description: "Cache hit rate is {{ $value | humanizePercentage }}"
+
+      # Medium Priority Alerts
+      - alert: CPUUsageHigh
+        expr: system_cpu_usage_percent > 80
+        for: 5m
+        labels:
+          severity: medium
+          service: infrastructure
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is {{ $value }}%"
+
+      - alert: MemoryUsageHigh
+        expr: system_memory_usage_percent > 85
+        for: 5m
+        labels:
+          severity: medium
+          service: infrastructure
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value }}%"
+
+      - alert: DiskSpaceLow
+        expr: system_disk_usage_percent > 80
+        for: 5m
+        labels:
+          severity: medium
+          service: infrastructure
+        annotations:
+          summary: "Low disk space"
+          description: "Disk usage is {{ $value }}%"
+
+      # SLO Burn Rate Alerts
+      - alert: SLOServiceAvailabilityBurnRateFast
+        expr: |
+          (
+            sum(rate(http_requests_total{status_code!~"5.."}[1h])) by (service)
+            /
+            sum(rate(http_requests_total[1h])) by (service)
+          )
+          < (0.95 * (1 - (1 - 0.9995) / 24))
+        for: 2m
+        labels:
+          severity: critical
+          service: api-gateway
+        annotations:
+          summary: "SLO burn rate is too fast for availability"
+          description: "High error budget consumption rate for {{ $labels.service }}"
+
+      - alert: SLOServiceLatencyBurnRateFast
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[10m])) by (service, le)) > 0.5
+        for: 5m
+        labels:
+          severity: high
+          service: api-gateway
+        annotations:
+          summary: "SLO burn rate is too fast for latency"
+          description: "High latency budget consumption rate for {{ $labels.service }}"
+
+      # Circuit Breaker Alerts
+      - alert: CircuitBreakerOpen
+        expr: circuit_breaker_state == 1
+        for: 0s
+        labels:
+          severity: critical
+          service: circuit_breaker
+        annotations:
+          summary: "Circuit breaker is open"
+          description: "Circuit breaker for {{ $labels.service }} is open"
+
+      # Business Metric Alerts
+      - alert: LeadCreationRateLow
+        expr: rate(business_leads_created_total[1h]) < 1
+        for: 30m
+        labels:
+          severity: low
+          service: business
+        annotations:
+          summary: "Low lead creation rate"
+          description: "Lead creation rate is {{ $value }} leads per hour"
+
+      - alert: DealConversionRateLow
+        expr: rate(business_deals_closed_total{result="won"}[24h]) / rate(business_deals_created_total[24h]) < 0.1
+        for: 2h
+        labels:
+          severity: medium
+          service: business
+        annotations:
+          summary: "Low deal conversion rate"
+          description: "Deal conversion rate is {{ $value | humanizePercentage }}"
