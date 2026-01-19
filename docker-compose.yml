@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  webhook-service:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgresql://postgres:password@postgres:5432/webhook_db
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://rabbitmq:5672
+      - JWT_SECRET=production-jwt-secret-change-me
+      - WEBHOOK_SECRET_KEY=production-webhook-secret-change-me
+      - WEBHOOK_ENCRYPTION_KEY=32-character-encryption-key
+      - LOG_LEVEL=info
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.js"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=webhook_db
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=admin
+      - RABBITMQ_DEFAULT_PASS=password
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+
+  # Load testing tool
+  load-tester:
+    build: .
+    depends_on:
+      - webhook-service
+    command: >
+      sh -c "
+        echo 'Waiting for webhook service...' &&
+        sleep 30 &&
+        node load-test.js
+      "
+    environment:
+      - WEBHOOK_SERVICE_URL=http://webhook-service:3000
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
