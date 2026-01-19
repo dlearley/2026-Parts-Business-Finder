@@ -1,0 +1,29 @@
+# Auto detect text files and normalize line endings to LF
+* text=auto eol=lf
+
+# Source code
+*.ts text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+
+# Scripts
+*.sh text eol=lf eol=lf
+
+# Windows batch files
+*.bat text eol=crlf
+
+# Images
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+
+# Documents
+*.pdf binary
+
+# Lock files (use CRLF for Windows compatibility)
+package-lock.json text eol=crlf
+yarn.lock text eol=crlf
