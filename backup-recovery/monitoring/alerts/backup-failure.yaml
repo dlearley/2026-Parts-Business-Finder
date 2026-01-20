@@ -1,0 +1,41 @@
+# Backup Failure Alert
+# CloudWatch Alarm configuration for backup failures
+
+{
+  "AlarmName": "PartsFinder-Backup-Failed",
+  "AlarmDescription": "Alert when a backup fails to complete",
+  "Namespace": "PartsFinder/Backup",
+  "MetricName": "BackupStatus",
+  "Dimensions": [],
+  "Statistic": "Minimum",
+  "Period": 300,
+  "EvaluationPeriods": 1,
+  "Threshold": 1,
+  "ComparisonOperator": "LessThanThreshold",
+  "TreatMissingData": "breaching",
+  "OKActions": [
+    "arn:aws:sns:${aws_region}:${aws_account_id}:backup-notifications",
+    "arn:aws:sns:${aws_region}:${aws_account_id}:resolution-notifications"
+  ],
+  "AlarmActions": [
+    "arn:aws:sns:${aws_region}:${aws_account_id}:critical-alerts",
+    "arn:aws:sns:${aws_region}:${aws_account_id}:pagerduty"
+  ],
+  "InsufficientDataActions": [
+    "arn:aws:sns:${aws_region}:${aws_account_id}:warning-alerts"
+  ],
+  "Tags": [
+    {
+      "Key": "Environment",
+      "Value": "production"
+    },
+    {
+      "Key": "Service",
+      "Value": "backup-recovery"
+    },
+    {
+      "Key": "Severity",
+      "Value": "critical"
+    }
+  ]
+}

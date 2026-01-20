@@ -1,0 +1,203 @@
+# Backup Health Dashboard
+# CloudWatch Dashboard JSON for backup monitoring
+
+{
+    "widgets": [
+        {
+            "type": "text",
+            "x": 0,
+            "y": 0,
+            "width": 24,
+            "height": 3,
+            "properties": {
+                "markdown": "# Backup Health Dashboard\n## Parts Business Finder - Production\nLast Updated: " + (strftime("%Y-%m-%d %H:%M:%S UTC", time())) + "\n---\n"
+            }
+        },
+        {
+            "type": "metric",
+            "x": 0,
+            "y": 3,
+            "width": 8,
+            "height": 6,
+            "properties": {
+                "title": "Backup Success Rate (24h)",
+                "view": "gauge",
+                "region": "${aws_region}",
+                "stat": "Average",
+                "period": 86400,
+                "namespace": "PartsFinder/Backup",
+                "metricName": "BackupSuccessRate",
+                "dimensions": {},
+                "color": "${color}",
+                "min": 0,
+                "max": 100,
+                "annotations": {
+                    "horizontal": [
+                        {
+                            "value": 99.9,
+                            "label": "Target: 99.9%",
+                            "color": "#2ca02c"
+                        },
+                        {
+                            "value": 95,
+                            "label": "Warning: 95%",
+                            "color": "#ff7f0e"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "type": "metric",
+            "x": 8,
+            "y": 3,
+            "width": 8,
+            "height": 6,
+            "properties": {
+                "title": "Last Backup Duration",
+                "view": "singleValue",
+                "region": "${aws_region}",
+                "stat": "Maximum",
+                "period": 3600,
+                "namespace": "PartsFinder/Backup",
+                "metricName": "BackupDuration",
+                "dimensions": {}
+            }
+        },
+        {
+            "type": "metric",
+            "x": 16,
+            "y": 3,
+            "width": 8,
+            "height": 6,
+            "properties": {
+                "title": "Storage Used",
+                "view": "singleValue",
+                "region": "${aws_region}",
+                "stat": "Maximum",
+                "period": 86400,
+                "namespace": "PartsFinder/Backup",
+                "metricName": "StorageUtilizationGB",
+                "dimensions": {}
+            }
+        },
+        {
+            "type": "metric",
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 6,
+            "properties": {
+                "title": "Backup Duration Trend (7 days)",
+                "view": "timeSeries",
+                "region": "${aws_region}",
+                "stat": "Average",
+                "period": 3600,
+                "namespace": "PartsFinder/Backup",
+                "metricName": "BackupDuration",
+                "dimensions": {},
+                "yAxis": {
+                    "left": {
+                        "min": 0,
+                        "showUnits": false
+                    }
+                }
+            }
+        },
+        {
+            "type": "metric",
+            "x": 12,
+            "y": 9,
+            "width": 12,
+            "height": 6,
+            "properties": {
+                "title": "Backup Size Trend (7 days)",
+                "view": "timeSeries",
+                "region": "${aws_region}",
+                "stat": "Sum",
+                "period": 86400,
+                "namespace": "PartsFinder/Backup",
+                "metricName": "BackupSizeBytes",
+                "dimensions": {},
+                "yAxis": {
+                    "left": {
+                        "min": 0,
+                        "showUnits": true
+                    }
+                }
+            }
+        },
+        {
+            "type": "metric",
+            "x": 0,
+            "y": 15,
+            "width": 12,
+            "height": 6,
+            "properties": {
+                "title": "Backup Status (Last 24 Hours)",
+                "view": "bar",
+                "region": "${aws_region}",
+                "stat": "Sum",
+                "period": 86400,
+                "namespace": "PartsFinder/Backup",
+                "metricName": "BackupStatus",
+                "dimensions": {},
+                "stacked": true
+            }
+        },
+        {
+            "type": "metric",
+            "x": 12,
+            "y": 15,
+            "width": 12,
+            "height": 6,
+            "properties": {
+                "title": "Restore Test Success Rate (30 days)",
+                "view": "line",
+                "region": "${aws_region}",
+                "stat": "Average",
+                "period": 86400,
+                "namespace": "PartsFinder/DR",
+                "metricName": "RestoreTestSuccessRate",
+                "dimensions": {},
+                "yAxis": {
+                    "left": {
+                        "min": 0,
+                        "max": 100,
+                        "showUnits": false
+                    }
+                },
+                "annotations": {
+                    "horizontal": [
+                        {
+                            "value": 100,
+                            "label": "Target: 100%",
+                            "color": "#2ca02c"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "type": "text",
+            "x": 0,
+            "y": 21,
+            "width": 24,
+            "height": 3,
+            "properties": {
+                "markdown": "## Quick Stats\n" +
+                    "| Metric | Current | Target | Status |\n" +
+                    "|--------|---------|--------|--------|\n" +
+                    "| Backup Success Rate | " + (metrics["backup_success_rate"] or "N/A") + "% | ≥99.9% | " + (metrics["backup_success_rate_status"] or "UNKNOWN") + " |\n" +
+                    "| Last Backup Size | " + (metrics["last_backup_size"] or "N/A") + " | N/A | ✅ |\n" +
+                    "| Storage Used | " + (metrics["storage_used"] or "N/A") + " GB | <500 GB | " + (metrics["storage_status"] or "UNKNOWN") + " |\n" +
+                    "| Next Scheduled Backup | " + (metrics["next_backup"] or "N/A") + " | N/A | ✅ |\n" +
+                    "| Restore Test Status | " + (metrics["restore_test_status"] or "N/A") + " | Passed | ✅ |"
+            }
+        }
+    ],
+    "layout": {
+        "columnWidth": 0,
+        "rowHeight": 0
+    }
+}

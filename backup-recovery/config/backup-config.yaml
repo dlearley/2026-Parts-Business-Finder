@@ -1,0 +1,99 @@
+# Backup Configuration for Parts Business Finder
+# All backup policies and schedules are defined here
+
+backup:
+  # Full database backup configuration
+  full:
+    enabled: true
+    schedule: "0 2 * * *"  # Daily at 2 AM UTC
+    retention_days: 30
+    encryption_key: "${KMS_BACKUP_KEY_ID}"
+    s3_path: "s3://${S3_BACKUP_BUCKET}/full/"
+    compression: true
+    compression_level: 9
+    checksum: md5
+    priority: high
+    
+  # Incremental backup configuration
+  incremental:
+    enabled: true
+    schedule: "0 */6 * * *"  # Every 6 hours (0, 6, 12, 18 UTC)
+    retention_days: 7
+    encryption_key: "${KMS_BACKUP_KEY_ID}"
+    s3_path: "s3://${S3_BACKUP_BUCKET}/incremental/"
+    compression: true
+    checksum: md5
+    priority: medium
+    
+  # Write-Ahead Log (WAL) archival
+  wal:
+    enabled: true
+    archive_interval: 300  # 5 minutes in seconds
+    retention_days: 7
+    encryption_key: "${KMS_BACKUP_KEY_ID}"
+    s3_path: "s3://${S3_BACKUP_BUCKET}/wal/"
+    point_in_time_recovery: true
+    pitr_window_days: 7
+    pitr_granularity_minutes: 5
+    
+  # Snapshot configuration (AWS RDS snapshots)
+  snapshots:
+    enabled: true
+    schedule: "0 4 * * 0"  # Weekly on Sunday at 4 AM UTC
+    retention_days: 90
+    copy_to_secondary_region: true
+    encryption_key: "${KMS_BACKUP_KEY_ID}"
+
+# Validation settings
+validation:
+  enabled: true
+  validate_on_completion: true
+  weekly_restore_test: true
+  monthly_disaster_recovery_drill: true
+  integrity_check:
+    enabled: true
+    algorithm: sha256
+  restore_test:
+    enabled: true
+    frequency: weekly
+    target_database: "restore_test_db"
+    retention_hours: 24
+
+# Replication configuration
+replication:
+  cross_region:
+    enabled: true
+    target_region: "${AWS_SECONDARY_REGION}"
+    replication_lag_threshold: 60  # seconds
+    auto_repair: true
+  multi_az:
+    enabled: true
+    failover_priority: "us-east-1b"
+    sync_replication: true
+
+# Alerting configuration
+alerting:
+  backup_failure:
+    enabled: true
+    severity: critical
+    escalation_minutes: 5
+  backup_duration_threshold: 1800  # 30 minutes
+  storage_threshold_percent: 80
+  replication_lag_warning: 10  # seconds
+  replication_lag_critical: 30  # seconds
+
+# Retention policy
+retention:
+  full_backups: 30
+  incremental_backups: 7
+  wal_archives: 7
+  snapshots: 90
+  test_restores: 1
+  compliance_records: 365
+
+# Cost optimization
+cost_optimization:
+  auto_expire_old_backups: true
+  transition_to_glacier_days: 90
+  transition_to_standard_ia_days: 30
+  cleanup_failed_backups_hours: 24

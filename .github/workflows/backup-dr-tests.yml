@@ -1,0 +1,164 @@
+# Workflow to run automated backup tests
+
+name: Backup & DR Tests
+
+on:
+  schedule:
+    # Run daily at 3 AM UTC
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      test_type:
+        description: 'Type of test to run'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - backup
+          - recovery
+          - integration
+
+env:
+  AWS_REGION: us-east-1
+  DB_ENDPOINT: ${{ secrets.DB_ENDPOINT }}
+  DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install boto3 pytest pytest-cov pyyaml
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run backup tests
+        if: inputs.test_type == 'all' || inputs.test_type == 'backup'
+        run: |
+          cd backup-recovery
+          pytest tests/backup/ -v --tb=short
+
+      - name: Run recovery tests
+        if: inputs.test_type == 'all' || inputs.test_type == 'recovery'
+        run: |
+          cd backup-recovery
+          pytest tests/recovery/ -v --tb=short
+
+      - name: Run integration tests
+        if: inputs.test_type == 'all' || inputs.test_type == 'integration'
+        run: |
+          cd backup-recovery
+          pytest tests/integration/ -v --tb=short
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: backup-recovery/test-results/
+          retention-days: 7
+
+  backup-status-check:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run backup status check
+        run: |
+          cd backup-recovery
+          ./scripts/monitoring/check-backup-status.sh || exit 1
+
+      - name: Run replication lag check
+        run: |
+          cd backup-recovery
+          ./scripts/monitoring/check-replication-lag.sh || exit 1
+
+  schedule-backup:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run scheduled full backup
+        if: github.event_name == 'schedule'
+        run: |
+          cd backup-recovery
+          # Full backup runs on daily schedule
+          ./scripts/backup/full-backup.sh
+
+      - name: Send notification on failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.25.0
+        with:
+          payload: |
+            {
+              "text": "Backup/DR Workflow Failed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Backup/DR Workflow Failed* :x:"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Job:*\n${{ github.job }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Run:*\n${{ github.run_id }}"
+                    }
+                  ]
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

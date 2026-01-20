@@ -1,0 +1,114 @@
+# RDS Configuration for Parts Business Finder
+# PostgreSQL Multi-AZ deployment with automated backups
+
+rds:
+  # Primary database configuration
+  primary:
+    identifier: "parts-finder-db"
+    engine: "postgres"
+    engine_version: "15.4"
+    instance_class: "db.r6g.2xlarge"
+    allocated_storage: 500  # GB
+    max_allocated_storage: 1000
+    multi_az: true
+    availability_zone: "us-east-1a"
+    
+    # Storage configuration
+    storage_type: "gp3"
+    iops: 3000
+    throughput: 125
+    
+    # Backup configuration
+    backup_retention: 30
+    backup_window: "02:00-03:00"  # UTC
+    preferred_backup_window: "02:00-03:00"
+    automated_backups_enabled: true
+    
+    # Maintenance settings
+    auto_minor_version_upgrade: true
+    maintenance_window: "sun:06:00-sun:07:00"  # UTC
+    deletion_protection: true
+    copy_tags_to_snapshot: true
+    
+    # Performance settings
+    performance_insights_enabled: true
+    performance_insights_retention: 731  # 2 years
+    enhanced_monitoring_interval: 60
+    cloudwatch_logs_exports:
+      - "postgresql"
+      - "upgrade"
+    
+    # Security settings
+    storage_encrypted: true
+    kms_key_id: "${KMS_KEY_ID}"
+    db_security_group: "sg-xxxxxxxx"
+    parameter_group: "postgres15-custom"
+    
+    # Connection settings
+    port: 5432
+    connection_timeout: 30
+    statement_timeout: 30000  # milliseconds
+    lock_timeout: 5000  # milliseconds
+    
+    # Replication settings
+    replication_type: "sync"
+    replica_mode: "image-copy"
+    
+  # Standby replica configuration
+  standby:
+    identifier: "parts-finder-db-standby"
+    instance_class: "db.r6g.2xlarge"
+    availability_zone: "us-east-1b"
+    promotion_tier: 1
+    
+  # Read replica configuration (for reporting/analytics)
+  read_replicas:
+    - identifier: "parts-finder-db-ro-1"
+      instance_class: "db.r6g.xlarge"
+      availability_zone: "us-east-1a"
+      promotion_tier: 2
+    - identifier: "parts-finder-db-ro-2"
+      instance_class: "db.r6g.xlarge"
+      availability_zone: "us-east-1b"
+      promotion_tier: 2
+
+# Connection pooler configuration
+connection_pooler:
+  enabled: true
+  type: "pgbouncer"
+  instances: 2
+  size: "db.r6g.large"
+  max_client_connections: 1000
+  default_pool_size: 20
+  min_pool_size: 5
+  idle_timeout: 600  # seconds
+
+# Failover configuration
+failover:
+  automatic:
+    enabled: true
+    trigger_health_check: true
+    trigger_replication_failure: true
+    trigger_maintenance_window: false
+    cooldown_period: 300  # seconds between failovers
+  manual:
+    enabled: true
+    require_confirmation: true
+
+# Monitoring and alerting
+monitoring:
+  enhanced_monitoring: true
+  monitoring_interval: 60
+  cloudwatch_namespace: "AWS/RDS"
+  alarm_cpu_utilization_percent: 80
+  alarm_free_storage_percent: 20
+  alarm_replica_lag_seconds: 10
+  alarm_connection_count: 1000
+
+# Tags for resource management
+tags:
+  Environment: production
+  Application: parts-finder
+  Owner: platform-team
+  Backup: required
+  Compliance: SOC2

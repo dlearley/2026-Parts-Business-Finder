@@ -1,0 +1,39 @@
+{
+  "AlarmName": "PartsFinder-RDS-ReplicationLag-High",
+  "AlarmDescription": "Alert when RDS replication lag exceeds warning threshold",
+  "Namespace": "AWS/RDS",
+  "MetricName": "ReplicaLag",
+  "Dimensions": [
+    {
+      "Name": "DBInstanceIdentifier",
+      "Value": "parts-finder-db"
+    }
+  ],
+  "Statistic": "Maximum",
+  "Period": 60,
+  "EvaluationPeriods": 3,
+  "Threshold": 10,
+  "ComparisonOperator": "GreaterThanThreshold",
+  "TreatMissingData": "notBreaching",
+  "OKActions": [
+    "arn:aws:sns:${aws_region}:${aws_account_id}:warning-resolutions"
+  ],
+  "AlarmActions": [
+    "arn:aws:sns:${aws_region}:${aws_account_id}:warning-alerts"
+  ],
+  "InsufficientDataActions": [],
+  "Tags": [
+    {
+      "Key": "Environment",
+      "Value": "production"
+    },
+    {
+      "Key": "Service",
+      "Value": "database"
+    },
+    {
+      "Key": "Severity",
+      "Value": "warning"
+    }
+  ]
+}

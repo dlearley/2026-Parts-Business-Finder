@@ -1,0 +1,150 @@
+# GitHub Actions workflow for DR drills
+
+name: Disaster Recovery Drills
+
+on:
+  schedule:
+    # Run DR drill every Monday at 10 AM UTC (Week 1 of month)
+    - cron: '0 10 1-7 * 1'
+  workflow_dispatch:
+    inputs:
+      drill_type:
+        description: 'Type of drill to run'
+        required: true
+        type: choice
+        options:
+          - database_failover
+          - cache_failover
+          - api_failure
+          - region_failover
+      environment:
+        description: 'Environment for drill'
+        required: false
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  dr-drill:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    environment: ${{ inputs.environment || 'staging' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Install dependencies
+        run: |
+          pip install boto3 pyyaml
+
+      - name: Execute DR Drill - Database Failover
+        if: inputs.drill_type == 'database_failover' || github.event.schedule
+        run: |
+          echo "=== Starting Database Failover Drill ==="
+          echo "Drill Type: Database Failover"
+          echo "Start Time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          
+          # Record drill start
+          ./backup-recovery/scripts/maintenance/log-drill.sh \
+            --type database_failover \
+            --action start \
+            --environment ${{ inputs.environment || 'staging' }}
+          
+          # Execute failover test
+          START_TIME=$(date +%s)
+          ./backup-recovery/scripts/recovery/failover.sh --component database
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          
+          echo "Duration: ${DURATION} seconds"
+          
+          # Record drill completion
+          ./backup-recovery/scripts/maintenance/log-drill.sh \
+            --type database_failover \
+            --action complete \
+            --duration ${DURATION} \
+            --status success
+
+      - name: Execute DR Drill - Region Failover
+        if: inputs.drill_type == 'region_failover'
+        run: |
+          echo "=== Starting Region Failover Drill ==="
+          echo "This is a simulation only - no actual failover will occur"
+          
+          # Run simulation mode
+          ./backup-recovery/scripts/recovery/failover.sh \
+            --component region \
+            --simulation
+          
+          # Record drill
+          ./backup-recovery/scripts/maintenance/log-drill.sh \
+            --type region_failover \
+            --action complete \
+            --status simulated
+
+      - name: Generate Drill Report
+        if: always()
+        run: |
+          echo "=== DR Drill Report ==="
+          echo "Drill Type: ${{ inputs.drill_type || 'database_failover' }}"
+          echo "Environment: ${{ inputs.environment || 'staging' }}"
+          echo "Status: ${{ job.status }}"
+          echo "Time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          
+          # Upload report
+          echo "Drill completed with status: ${{ job.status }}" > /tmp/drill-report.txt
+          cat /tmp/drill-report.txt
+
+      - name: Send notification
+        if: always()
+        uses: slackapi/slack-github-action@v1.25.0
+        with:
+          payload: |
+            {
+              "text": "DR Drill Completed",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*DR Drill Completed*\nType: ${{ inputs.drill_type || 'database_failover' }}\nEnvironment: ${{ inputs.environment || 'staging' }}\nStatus: ${{ job.status }}"
+                  }
+                },
+                {
+                  "type": "context",
+                  "elements": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "Time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                    }
+                  ]
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Archive logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dr-drill-logs
+          path: /tmp/dr-*.log
+          retention-days: 30
