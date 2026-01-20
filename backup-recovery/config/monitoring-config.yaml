@@ -1,0 +1,304 @@
+# Monitoring Configuration for Backup & DR Systems
+
+# CloudWatch Dashboards
+dashboards:
+  backup_health:
+    name: "Backup Health Dashboard"
+    widgets:
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/Backup"
+            metric: "BackupSuccessRate"
+            stat: "Average"
+            period: 300
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/Backup"
+            metric: "LastSuccessfulBackup"
+            stat: "Maximum"
+            period: 300
+      - type: text
+        width: 24
+        height: 3
+        markdown: "## Backup Status"
+      - type: metric
+        width: 8
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/Backup"
+            metric: "BackupDuration"
+            stat: "Average"
+            period: 300
+      - type: metric
+        width: 8
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/Backup"
+            metric: "BackupSizeBytes"
+            stat: "Sum"
+            period: 300
+      - type: metric
+        width: 8
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/Backup"
+            metric: "StorageUtilizationGB"
+            stat: "Maximum"
+            period: 300
+
+  replication_health:
+    name: "Replication Health Dashboard"
+    widgets:
+      - type: metric
+        width: 24
+        height: 6
+        metrics:
+          - namespace: "AWS/RDS"
+            metric: "ReplicaLag"
+            stat: "Maximum"
+            period: 60
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "AWS/RDS"
+            metric: "ReadIOPS"
+            stat: "Average"
+            period: 60
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "AWS/RDS"
+            metric: "WriteIOPS"
+            stat: "Average"
+            period: 60
+
+  recovery_readiness:
+    name: "Recovery Readiness Dashboard"
+    widgets:
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/DR"
+            metric: "PITRWindowDays"
+            stat: "Maximum"
+            period: 3600
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/DR"
+            metric: "LastRestoreTest"
+            stat: "Maximum"
+            period: 3600
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/DR"
+            metric: "TimeToRestoreMinutes"
+            stat: "Average"
+            period: 3600
+      - type: metric
+        width: 12
+        height: 6
+        metrics:
+          - namespace: "PartsFinder/DR"
+            metric: "RestoreTestSuccessRate"
+            stat: "Average"
+            period: 86400
+
+# Alert Configuration
+alerts:
+  # Critical alerts (page on-call)
+  critical:
+    - name: "BackupFailed"
+      namespace: "PartsFinder/Backup"
+      metric: "BackupStatus"
+      comparison_operator: "LessThanThreshold"
+      threshold: 1
+      evaluation_periods: 1
+      period: 300
+      statistic: "Minimum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:critical-alerts"
+        - "arn:aws:sns:us-east-1:123456789:pagerduty"
+      ok_actions:
+        - "arn:aws:sns:us-east-1:123456789:resolution-notifications"
+      
+    - name: "DatabasePrimaryUnavailable"
+      namespace: "AWS/RDS"
+      metric: "DatabaseConnections"
+      comparison_operator: "LessThanThreshold"
+      threshold: 1
+      evaluation_periods: 3
+      period: 30
+      statistic: "Minimum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:critical-alerts"
+        - "arn:aws:sns:us-east-1:123456789:pagerduty"
+      
+    - name: "StandbyUnavailable"
+      namespace: "AWS/RDS"
+      metric: "Status"
+      comparison_operator: "NotEqual"
+      threshold: "available"
+      evaluation_periods: 3
+      period: 30
+      statistic: "Minimum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:critical-alerts"
+
+  # Warning alerts (notify Slack)
+  warning:
+    - name: "BackupDurationHigh"
+      namespace: "PartsFinder/Backup"
+      metric: "BackupDuration"
+      comparison_operator: "GreaterThanThreshold"
+      threshold: 900  # 15 minutes
+      evaluation_periods: 2
+      period: 300
+      statistic: "Maximum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:warning-alerts"
+      
+    - name: "ReplicationLagWarning"
+      namespace: "AWS/RDS"
+      metric: "ReplicaLag"
+      comparison_operator: "GreaterThanThreshold"
+      threshold: 10
+      evaluation_periods: 3
+      period: 60
+      statistic: "Maximum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:warning-alerts"
+      
+    - name: "CrossRegionReplicationLag"
+      namespace: "PartsFinder/Replication"
+      metric: "CrossRegionLag"
+      comparison_operator: "GreaterThanThreshold"
+      threshold: 60
+      evaluation_periods: 3
+      period: 60
+      statistic: "Maximum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:warning-alerts"
+      
+    - name: "StorageUtilizationHigh"
+      namespace: "PartsFinder/Backup"
+      metric: "StorageUtilizationGB"
+      comparison_operator: "GreaterThanThreshold"
+      threshold: 80
+      evaluation_periods: 1
+      period: 3600
+      statistic: "Maximum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:warning-alerts"
+
+  # Informational alerts
+  informational:
+    - name: "BackupValidationFailed"
+      namespace: "PartsFinder/Backup"
+      metric: "ValidationStatus"
+      comparison_operator: "LessThanThreshold"
+      threshold: 1
+      evaluation_periods: 1
+      period: 300
+      statistic: "Minimum"
+      alarm_actions:
+        - "arn:aws:sns:us-east-1:123456789:info-alerts"
+
+# Log monitoring
+logs:
+  # CloudWatch Logs subscription filter
+  subscription:
+    backup_logs:
+      log_group: "/aws/rds/cluster/parts-finder-db/postgresql"
+      filter_pattern: "ERROR|FATAL|PANIC"
+      destination_arn: "arn:aws:lambda:us-east-1:123456789:function:log-processor"
+      
+  # Log retention policies
+  retention:
+    "/aws/rds/cluster/parts-finder-db/postgresql": 90
+    "/aws/lambda/backup-functions": 30
+    "/aws/lambda/recovery-functions": 30
+
+# EventBridge rules for DR events
+events:
+  rules:
+    - name: "BackupEvents"
+      event_pattern:
+        source:
+          - "aws.rds"
+        detail-type:
+          - "RDS DB Instance Event"
+        detail:
+          EventCategories:
+            - "backup"
+            - "failover"
+      targets:
+        - arn: "arn:aws:sns:us-east-1:123456789:dr-events"
+          
+    - name: "DRFailoverEvents"
+      event_pattern:
+        source:
+          - "custom.parts-finder.dr"
+        detail-type:
+          - "DR Failover Initiated"
+          - "DR Failover Completed"
+          - "DR Failover Failed"
+      targets:
+        - arn: "arn:aws:sns:us-east-1:123456789:dr-events"
+        - arn: "arn:aws:events:us-east-1:123456789:event-bus/default"
+
+# Notification channels
+notifications:
+  pagerduty:
+    enabled: true
+    service_id: "PD12345"
+    escalation_policy_id: "EP12345"
+    
+  slack:
+    enabled: true
+    channel: "#ops-alerts"
+    webhook_url: "${SLACK_WEBHOOK_URL}"
+    mention_users:
+      - "@oncall-dba"
+      - "@platform-team"
+      
+  email:
+    enabled: true
+    recipients:
+      - "ops-team@parts-finder.com"
+      - "dba-team@parts-finder.com"
+      
+  status_page:
+    enabled: true
+    api_key: "${STATUS_PAGE_API_KEY}"
+    service_id: "srvc12345"
+
+# Metrics collection
+metrics:
+  collection_interval: 60
+  custom_metrics:
+    - name: "BackupSuccessRate"
+      namespace: "PartsFinder/Backup"
+      dimensions:
+        - name: "Component"
+          value: "database"
+    - name: "TimeToRestoreMinutes"
+      namespace: "PartsFinder/DR"
+      dimensions:
+        - name: "Component"
+          value: "database"
+    - name: "RestoreTestSuccessRate"
+      namespace: "PartsFinder/DR"
+      dimensions:
+        - name: "Component"
+          value: "database"

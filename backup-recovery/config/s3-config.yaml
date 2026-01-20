@@ -1,0 +1,168 @@
+# S3 Configuration for Parts Business Finder
+# Backup storage with versioning and cross-region replication
+
+buckets:
+  # Primary backup bucket
+  primary:
+    name: "parts-finder-backups"
+    region: "us-east-1"
+    versioning: true
+    mfa_delete: enabled
+    server_side_encryption:
+      algorithm: AES256
+      kms_key_id: "${KMS_BACKUP_KEY_ID}"
+    lifecycle:
+      enabled: true
+      rules:
+        - id: "transition-to-ia"
+          prefix: ""
+          status: enabled
+          transitions:
+            - days: 30
+              storage_class: STANDARD_IA
+        - id: "transition-to-glacier"
+          prefix: ""
+          status: enabled
+          transitions:
+            - days: 90
+              storage_class: GLACIER
+        - id: "expire-old-backups"
+          prefix: ""
+          status: enabled
+          expiration:
+            days: 365
+    cors:
+      enabled: true
+      rules:
+        - allowed_headers: ["*"]
+          allowed_methods: ["GET", "PUT", "POST"]
+          allowed_origins: ["https://parts-finder.com"]
+          max_age: 3600
+    public_access:
+      block_public_acls: true
+      block_public_policy: true
+      ignore_public_acls: true
+      restrict_public_buckets: true
+    logging:
+      enabled: true
+      target_bucket: "parts-finder-logs"
+      target_prefix: "s3-access-logs/"
+    versioning:
+      enabled: true
+      mfa_delete:
+        enabled: true
+        mfa: "arn:aws:iam::123456789:mfa/backup-mfa"
+
+  # Secondary DR bucket (replication target)
+  secondary:
+    name: "parts-finder-backups-dr"
+    region: "us-west-2"
+    versioning: true
+    server_side_encryption:
+      algorithm: AES256
+    replication:
+      enabled: true
+      role: "arn:aws:iam::123456789:role/s3-replication-role"
+      rules:
+        - id: "replicate-all-backups"
+          status: enabled
+          priority: 1
+          filter:
+            prefix: ""
+          destination:
+            bucket: "arn:aws:s3:::parts-finder-backups-dr"
+            storage_class: STANDARD_IA
+            encryption_configuration:
+              replica_kms_key_id: "${KMS_BACKUP_KEY_ID}"
+            replication_time:
+              enabled: true
+              time:
+                minutes: 15
+            metrics:
+              enabled: true
+              status: "Enabled"
+
+  # Log bucket for access logs
+  logs:
+    name: "parts-finder-logs"
+    region: "us-east-1"
+    versioning: true
+    lifecycle:
+      enabled: true
+      rules:
+        - id: "expire-logs"
+          prefix: ""
+          status: enabled
+          expiration:
+            days: 90
+
+  # File storage bucket with versioning
+  files:
+    name: "parts-finder-files"
+    region: "us-east-1"
+    versioning: enabled
+    server_side_encryption:
+      algorithm: AES256
+    lifecycle:
+      enabled: true
+      rules:
+        - id: "archive-old-files"
+          prefix: ""
+          status: enabled
+          transitions:
+            - days: 180
+              storage_class: GLACIER
+        - id: "expire-old-versions"
+          prefix: ""
+          status: enabled
+          noncurrent_version_expiration:
+            noncurrent_days: 365
+
+# Cross-account access (if needed)
+cross_account_access:
+  enabled: false
+  audit_account_id: "123456789012"
+  read_role: "arn:aws:iam::123456789012:role/audit-read-role"
+
+# Bucket policies
+bucket_policies:
+  primary:
+    statements:
+      - sid: "AllowSSLRequestsOnly"
+        effect: Deny
+        principal: "*"
+        action: "s3:*"
+        condition:
+          Bool:
+            aws:SecureTransport: "false"
+        resource:
+          - "arn:aws:s3:::parts-finder-backups"
+          - "arn:aws:s3:::parts-finder-backups/*"
+      - sid: "RequireEncryption"
+        effect: Deny
+        principal: "*"
+        action: "s3:PutObject"
+        condition:
+          StringNotEquals:
+            s3:x-amz-server-side-encryption: AES256
+        resource:
+          - "arn:aws:s3:::parts-finder-backups"
+          - "arn:aws:s3:::parts-finder-backups/*"
+
+# Access logging
+access_logging:
+  enabled: true
+  target_bucket: "parts-finder-logs"
+  include_cookies: false
+  prefix: "s3-access-logs/"
+
+# Analytics and inventory
+analytics:
+  enabled: true
+  output_location: "parts-finder-logs/analytics/"
+  schedule: "Weekly"
+inventory:
+  enabled: true
+  output_location: "parts-finder-logs/inventory/"
+  schedule: "Weekly"
+  include_object_versions: true
