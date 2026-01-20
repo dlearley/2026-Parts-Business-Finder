@@ -1,0 +1,417 @@
+name: CD Pipeline
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+    tags:
+      - 'v*'
+
+env:
+  NODE_VERSION: '18'
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: parts-finder-api
+  EKS_CLUSTER: parts-finder-production
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.ref == 'refs/heads/develop'
+    environment:
+      name: staging
+      url: https://staging-api.partsfinder.com
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Cache Docker layers
+        uses: actions/cache@v3
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-buildx-staging-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-buildx-staging-
+
+      - name: Build and push Docker image to ECR
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:staging-${{ github.sha }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:staging-latest
+          cache-from: type=local,src=/tmp/.buildx-cache
+          cache-to: type=local,dest=/tmp/.buildx-cache-new,mode=max
+          build-args: |
+            NODE_ENV=staging
+            BUILD_VERSION=${{ github.sha }}
+
+      - name: Move cache
+        run: |
+          rm -rf /tmp/.buildx-cache
+          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --name parts-finder-staging --region ${{ env.AWS_REGION }}
+
+      - name: Deploy to Kubernetes (Staging)
+        run: |
+          helm upgrade --install parts-finder-api ./helm-chart \
+            --namespace staging \
+            --create-namespace \
+            --set image.repository=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }} \
+            --set image.tag=staging-${{ github.sha }} \
+            --set environment=staging \
+            --set replicaCount=2 \
+            --wait --timeout 10m
+
+      - name: Verify deployment
+        run: |
+          kubectl rollout status deployment/parts-finder-api -n staging --timeout=5m
+          kubectl get pods -n staging -l app=parts-finder-api
+
+      - name: Run smoke tests on staging
+        run: |
+          npm run test:smoke -- --env=staging
+        env:
+          STAGING_URL: https://staging-api.partsfinder.com
+
+      - name: Run E2E tests on staging
+        run: npm run test:e2e -- --env=staging
+
+      - name: Notify deployment status
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: |
+            Staging Deployment Status: ${{ job.status }}
+            Commit: ${{ github.sha }}
+            Author: ${{ github.actor }}
+          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  deploy-production-canary:
+    name: Canary Deployment to Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment:
+      name: production-canary
+      url: https://api.partsfinder.com
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Extract version from tag
+        id: get_version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Cache Docker layers
+        uses: actions/cache@v3
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-buildx-prod-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-buildx-prod-
+
+      - name: Build and push Docker image to ECR
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.get_version.outputs.VERSION }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:prod-${{ github.sha }}
+          cache-from: type=local,src=/tmp/.buildx-cache
+          cache-to: type=local,dest=/tmp/.buildx-cache-new,mode=max
+          build-args: |
+            NODE_ENV=production
+            BUILD_VERSION=${{ steps.get_version.outputs.VERSION }}
+
+      - name: Move cache
+        run: |
+          rm -rf /tmp/.buildx-cache
+          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER }} --region ${{ env.AWS_REGION }}
+
+      - name: Deploy Canary (5% traffic)
+        run: |
+          helm upgrade --install parts-finder-api-canary ./helm-chart \
+            --namespace production \
+            --set image.repository=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }} \
+            --set image.tag=${{ steps.get_version.outputs.VERSION }} \
+            --set environment=production \
+            --set replicaCount=1 \
+            --set canary.enabled=true \
+            --set canary.trafficWeight=5 \
+            --wait --timeout 10m
+
+      - name: Wait for canary to stabilize
+        run: |
+          echo "Waiting 5 minutes for canary to stabilize..."
+          sleep 300
+
+      - name: Monitor canary metrics
+        run: |
+          ./scripts/monitor-canary.sh \
+            --namespace production \
+            --threshold-error-rate 5 \
+            --threshold-latency-p95 1000 \
+            --duration 300
+        continue-on-error: true
+
+      - name: Rollback canary if metrics exceed thresholds
+        if: failure()
+        run: |
+          helm rollback parts-finder-api-canary -n production
+          echo "Canary deployment rolled back due to metric threshold violations"
+          exit 1
+
+      - name: Scale canary to 25% traffic
+        run: |
+          helm upgrade parts-finder-api-canary ./helm-chart \
+            --namespace production \
+            --set canary.trafficWeight=25 \
+            --reuse-values
+
+      - name: Wait for 25% canary to stabilize
+        run: |
+          echo "Waiting 5 minutes for 25% canary to stabilize..."
+          sleep 300
+
+      - name: Monitor 25% canary metrics
+        run: |
+          ./scripts/monitor-canary.sh \
+            --namespace production \
+            --threshold-error-rate 5 \
+            --threshold-latency-p95 1000 \
+            --duration 300
+        continue-on-error: true
+
+      - name: Rollback canary at 25% if metrics exceed thresholds
+        if: failure()
+        run: |
+          helm rollback parts-finder-api-canary -n production
+          echo "Canary deployment rolled back at 25% due to metric threshold violations"
+          exit 1
+
+      - name: Scale canary to 50% traffic
+        run: |
+          helm upgrade parts-finder-api-canary ./helm-chart \
+            --namespace production \
+            --set canary.trafficWeight=50 \
+            --reuse-values
+
+      - name: Wait for 50% canary to stabilize
+        run: |
+          echo "Waiting 5 minutes for 50% canary to stabilize..."
+          sleep 300
+
+      - name: Monitor 50% canary metrics
+        run: |
+          ./scripts/monitor-canary.sh \
+            --namespace production \
+            --threshold-error-rate 5 \
+            --threshold-latency-p95 1000 \
+            --duration 300
+        continue-on-error: true
+
+      - name: Rollback canary at 50% if metrics exceed thresholds
+        if: failure()
+        run: |
+          helm rollback parts-finder-api-canary -n production
+          echo "Canary deployment rolled back at 50% due to metric threshold violations"
+          exit 1
+
+  deploy-production-full:
+    name: Full Production Deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: deploy-production-canary
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment:
+      name: production
+      url: https://api.partsfinder.com
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Extract version from tag
+        id: get_version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER }} --region ${{ env.AWS_REGION }}
+
+      - name: Deploy to Production (100% traffic)
+        run: |
+          helm upgrade --install parts-finder-api ./helm-chart \
+            --namespace production \
+            --set image.repository=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }} \
+            --set image.tag=${{ steps.get_version.outputs.VERSION }} \
+            --set environment=production \
+            --set replicaCount=4 \
+            --set canary.enabled=false \
+            --wait --timeout 15m
+
+      - name: Verify deployment
+        run: |
+          kubectl rollout status deployment/parts-finder-api -n production --timeout=10m
+          kubectl get pods -n production -l app=parts-finder-api
+
+      - name: Run smoke tests on production
+        run: |
+          npm run test:smoke -- --env=production
+        env:
+          PRODUCTION_URL: https://api.partsfinder.com
+
+      - name: Monitor production deployment
+        run: |
+          echo "Monitoring production deployment for 15 minutes..."
+          ./scripts/monitor-deployment.sh \
+            --namespace production \
+            --duration 900 \
+            --threshold-error-rate 1 \
+            --threshold-latency-p95 500
+
+      - name: Rollback on critical errors
+        if: failure()
+        run: |
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD^)
+          helm rollback parts-finder-api -n production
+          echo "Production deployment rolled back to $PREVIOUS_TAG"
+          exit 1
+
+      - name: Cleanup canary deployment
+        if: success()
+        run: |
+          helm uninstall parts-finder-api-canary -n production || true
+
+      - name: Create GitHub Release
+        if: success()
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref }}
+          release_name: Release ${{ github.ref }}
+          body: |
+            ## Changes in this Release
+            
+            ### Deployments
+            - Staging: https://staging-api.partsfinder.com
+            - Production: https://api.partsfinder.com
+            
+            ### Version
+            - ${{ steps.get_version.outputs.VERSION }}
+            
+            ### Commit
+            - ${{ github.sha }}
+          draft: false
+          prerelease: false
+
+      - name: Notify deployment status
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: |
+            Production Deployment Status: ${{ job.status }}
+            Version: ${{ steps.get_version.outputs.VERSION }}
+            Commit: ${{ github.sha }}
+            Author: ${{ github.actor }}
+          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL_PROD }}
+        env:
+          SLACK_WEBHOOK_URL_PROD: ${{ secrets.SLACK_WEBHOOK_URL_PROD }}
+
+  rollback-production:
+    name: Rollback Production (Manual)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER }} --region ${{ env.AWS_REGION }}
+
+      - name: Rollback to previous release
+        run: |
+          helm rollback parts-finder-api -n production
+          kubectl rollout status deployment/parts-finder-api -n production --timeout=10m
+
+      - name: Notify rollback
+        uses: 8398a7/action-slack@v3
+        with:
+          status: 'warning'
+          text: |
+            ⚠️ Production Rollback Triggered
+            Author: ${{ github.actor }}
+            Time: ${{ github.event.head_commit.timestamp }}
+          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL_PROD }}
+        env:
+          SLACK_WEBHOOK_URL_PROD: ${{ secrets.SLACK_WEBHOOK_URL_PROD }}
