@@ -1,0 +1,307 @@
+{
+  "version": "1.0",
+  "description": "Budget configurations for cost monitoring and alerting",
+  "currency": "USD",
+  "budgets": [
+    {
+      "name": "Total Monthly Budget",
+      "limit": 15000,
+      "timeUnit": "MONTHLY",
+      "scope": "ALL_SERVICES",
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 60,
+          "notification": {
+            "subject": "[WARNING] Budget at 60% utilization",
+            "message": "Total monthly budget is at 60% utilization. Monitor closely."
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 80,
+          "notification": {
+            "subject": "[ALERT] Budget at 80% utilization",
+            "message": "Total monthly budget is at 80% utilization. Review spending immediately.",
+            "subscribers": [
+              "finops@partsfinder.com",
+              "engineering@partsfinder.com",
+              "cto@partsfinder.com"
+            ]
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 100,
+          "notification": {
+            "subject": "[CRITICAL] Budget exceeded 100%",
+            "message": "Total monthly budget has been exceeded. Emergency cost review required.",
+            "subscribers": [
+              "finops@partsfinder.com",
+              "engineering@partsfinder.com",
+              "cto@partsfinder.com",
+              "cfo@partsfinder.com"
+            ],
+            "actionRequired": true
+          }
+        },
+        {
+          "type": "FORECASTED",
+          "percentage": 100,
+          "notification": {
+            "subject": "[ALERT] Forecasted budget exceeded",
+            "message": "Forecasted spending will exceed budget. Take action to reduce costs."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Compute Budget",
+      "limit": 5000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "services": ["Amazon EC2", "AWS Lambda", "Amazon EKS"]
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 75,
+          "notification": {
+            "subject": "[ALERT] Compute budget at 75%",
+            "subscribers": ["engineering@partsfinder.com"]
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 90,
+          "notification": {
+            "subject": "[CRITICAL] Compute budget at 90%",
+            "subscribers": ["engineering@partsfinder.com", "finops@partsfinder.com"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Database Budget",
+      "limit": 3000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "services": ["Amazon RDS", "Amazon DynamoDB", "Amazon ElastiCache"]
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 75,
+          "notification": {
+            "subject": "[ALERT] Database budget at 75%",
+            "subscribers": ["engineering@partsfinder.com"]
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 90,
+          "notification": {
+            "subject": "[CRITICAL] Database budget at 90%",
+            "subscribers": ["engineering@partsfinder.com", "finops@partsfinder.com"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Storage Budget",
+      "limit": 1000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "services": ["Amazon S3", "Amazon EBS", "Amazon EFS"]
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 80,
+          "notification": {
+            "subject": "[ALERT] Storage budget at 80%",
+            "subscribers": ["engineering@partsfinder.com"]
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 95,
+          "notification": {
+            "subject": "[CRITICAL] Storage budget at 95%",
+            "subscribers": ["engineering@partsfinder.com", "finops@partsfinder.com"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Networking Budget",
+      "limit": 2000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "services": ["Amazon VPC", "AWS Direct Connect", "Amazon CloudFront", "AWS Global Accelerator"]
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 80,
+          "notification": {
+            "subject": "[ALERT] Networking budget at 80%",
+            "subscribers": ["engineering@partsfinder.com"]
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 95,
+          "notification": {
+            "subject": "[CRITICAL] Networking budget at 95%",
+            "subscribers": ["engineering@partsfinder.com", "finops@partsfinder.com"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Development Environment Budget",
+      "limit": 2000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "tagFilters": {
+          "Environment": "development"
+        }
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 85,
+          "notification": {
+            "subject": "[ALERT] Development environment budget at 85%",
+            "subscribers": ["engineering@partsfinder.com"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Staging Environment Budget",
+      "limit": 3000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "tagFilters": {
+          "Environment": "staging"
+        }
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 85,
+          "notification": {
+            "subject": "[ALERT] Staging environment budget at 85%",
+            "subscribers": ["engineering@partsfinder.com"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Production Environment Budget",
+      "limit": 10000,
+      "timeUnit": "MONTHLY",
+      "scope": {
+        "tagFilters": {
+          "Environment": "production"
+        }
+      },
+      "thresholds": [
+        {
+          "type": "ACTUAL",
+          "percentage": 70,
+          "notification": {
+            "subject": "[ALERT] Production environment budget at 70%",
+            "subscribers": ["engineering@partsfinder.com", "finops@partsfinder.com"]
+          }
+        },
+        {
+          "type": "ACTUAL",
+          "percentage": 85,
+          "notification": {
+            "subject": "[CRITICAL] Production environment budget at 85%",
+            "subscribers": ["engineering@partsfinder.com", "finops@partsfinder.com", "cto@partsfinder.com"]
+          }
+        }
+      ]
+    }
+  ],
+  "anomalyDetection": {
+    "enabled": true,
+    "thresholds": {
+      "absoluteAmount": 500,
+      "percentage": 20,
+      "lookbackDays": 30
+    },
+    "notificationSubscribers": [
+      "finops@partsfinder.com",
+      "engineering@partsfinder.com"
+    ]
+  },
+  "reservedInstanceBudgets": [
+    {
+      "name": "EC2 Reserved Instances",
+      "limit": 15000,
+      "timeUnit": "MONTHLY",
+      "description": "Budget for EC2 reserved instance commitments",
+      "approvalRequired": true
+    },
+    {
+      "name": "RDS Reserved Instances",
+      "limit": 8000,
+      "timeUnit": "MONTHLY",
+      "description": "Budget for RDS reserved instance commitments",
+      "approvalRequired": true
+    }
+  ],
+  "budgetActions": {
+    "enabled": false,
+    "actions": [
+      {
+        "name": "Stop non-production instances",
+        "trigger": "budget utilization > 100%",
+        "scope": {
+          "tagFilters": {
+            "Environment": ["development", "staging"]
+          }
+        }
+      },
+      {
+        "name": "Send to slack",
+        "trigger": "budget utilization > 90%",
+        "webhookUrl": "${SLACK_WEBHOOK_URL}"
+      }
+    ]
+  },
+  "reporting": {
+    "dailySummary": {
+      "enabled": true,
+      "recipients": ["finops@partsfinder.com"],
+      "includeForecast": true
+    },
+    "weeklyReport": {
+      "enabled": true,
+      "dayOfWeek": "Monday",
+      "recipients": [
+        "finops@partsfinder.com",
+        "engineering-leads@partsfinder.com"
+      ],
+      "includeTrends": true
+    },
+    "monthlyReport": {
+      "enabled": true,
+      "dayOfMonth": 1,
+      "recipients": [
+        "finops@partsfinder.com",
+        "engineering@partsfinder.com",
+        "cto@partsfinder.com",
+        "cfo@partsfinder.com"
+      ],
+      "includeDetailedAnalysis": true
+    }
+  },
+  "lastUpdated": "2026-01-22",
+  "maintainedBy": "FinOps Team"
+}

@@ -1,0 +1,133 @@
+# Terraform Cost Tracking Variables Example
+# Copy this file to terraform-variables.tf and customize
+
+# Cost tracking variables
+variable "enable_cost_tracking" {
+  description = "Enable detailed cost monitoring for resources"
+  type        = bool
+  default     = true
+}
+
+# Mandatory cost allocation tags
+variable "cost_allocation_tags" {
+  description = "Mandatory cost allocation tags"
+  type        = map(string)
+
+  default = {
+    Environment = "development"
+    Project     = "parts-finder"
+    Cost-Center = "engineering"
+    Owner       = "engineering@partsfinder.com"
+    Application = "api"
+    Module      = "leads"
+  }
+}
+
+# Instance sizing
+variable "web_instance_type" {
+  description = "EC2 instance type for web servers"
+  type        = string
+
+  validation {
+    condition     = contains(["t3.small", "t3.medium", "t3.large", "t3.xlarge", "m5.large", "m5.xlarge"], var.web_instance_type)
+    error_message = "Instance type must be in the approved list for cost optimization."
+  }
+
+  default = "t3.large"
+}
+
+variable "database_instance_class" {
+  description = "RDS instance class for databases"
+  type        = string
+
+  validation {
+    condition     = contains(["db.t3.medium", "db.t3.large", "db.r5.large", "db.r5.xlarge", "db.r5.2xlarge"], var.database_instance_class)
+    error_message = "Database instance class must be in the approved list."
+  }
+
+  default = "db.r5.large"
+}
+
+# Auto-shutdown configuration
+variable "enable_auto_shutdown" {
+  description = "Enable automatic shutdown for non-production environments"
+  type        = bool
+  default     = true
+}
+
+# Storage configuration
+variable "s3_lifecycle_enabled" {
+  description = "Enable S3 intelligent tiering and lifecycle policies"
+  type        = bool
+  default     = true
+}
+
+# Reserved instance configuration
+variable "enable_reserved_instances" {
+  description = "Purchase reserved instances for baseline capacity"
+  type        = bool
+  default     = true
+}
+
+variable "reserved_instance_term" {
+  description = "Term length for reserved instances"
+  type        = string
+
+  validation {
+    condition     = contains(["1-year", "3-year"], var.reserved_instance_term)
+    error_message = "Reserved instance term must be 1-year or 3-year."
+  }
+
+  default = "1-year"
+}
+
+# Spot instance configuration
+variable "use_spot_instances" {
+  description = "Use spot instances for non-critical workloads"
+  type        = bool
+  default     = false
+}
+
+variable "spot_instance_max_price" {
+  description = "Maximum spot price (as percentage of on-demand price)"
+  type        = number
+
+  validation {
+    condition     = var.spot_instance_max_price > 0 && var.spot_instance_max_price <= 100
+    error_message = "Spot price must be between 0 and 100 percent of on-demand."
+  }
+
+  default = 70
+}
+
+# Backup configuration
+variable "backup_retention_days" {
+  description = "Backup retention period in days"
+  type        = number
+
+  validation {
+    condition     = var.backup_retention_days >= 1 && var.backup_retention_days <= 90
+    error_message = "Backup retention must be between 1 and 90 days."
+  }
+
+  default = 7
+}
+
+# Monitoring configuration
+variable "enable_cloudwatch_alarms" {
+  description = "Enable CloudWatch alarms for cost monitoring"
+  type        = bool
+  default     = true
+}
+
+variable "cloudwatch_log_retention_days" {
+  description = "CloudWatch log retention period in days"
+  type        = number
+
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653], var.cloudwatch_log_retention_days)
+    error_message = "Log retention must be a valid CloudWatch retention period."
+  }
+
+  default = 30
+}
