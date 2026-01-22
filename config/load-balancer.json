@@ -1,0 +1,92 @@
+{
+  "algorithms": {
+    "roundRobin": {
+      "enabled": true,
+      "healthCheckInterval": 10,
+      "healthyThreshold": 3,
+      "unhealthyThreshold": 2
+    },
+    "leastConnections": {
+      "enabled": true,
+      "maxConnections": 10000
+    },
+    "weighted": {
+      "enabled": true,
+      "weights": {
+        "server-1": 50,
+        "server-2": 30,
+        "server-3": 20
+      }
+    },
+    "stickySessions": {
+      "enabled": false,
+      "duration": 3600
+    }
+  },
+  "healthCheck": {
+    "endpoint": "/health",
+    "interval": 5,
+    "timeout": 2,
+    "healthyThreshold": 2,
+    "unhealthyThreshold": 2,
+    "expectedStatusCode": 200,
+    "expectedResponseTime": 100
+  },
+  "trafficSplitting": {
+    "canary": {
+      "enabled": false,
+      "newVersionPercentage": 5,
+      "oldVersionPercentage": 95
+    },
+    "blueGreen": {
+      "enabled": false,
+      "activeEnvironment": "blue"
+    },
+    "abTesting": {
+      "enabled": false,
+      "variants": {
+        "A": 50,
+        "B": 50
+      }
+    }
+  },
+  "connectionSettings": {
+    "keepAlive": true,
+    "keepAliveTimeout": 60,
+    "maxConnections": 10000,
+    "connectionTimeout": 5,
+    "requestTimeout": 30,
+    "backlog": 1024
+  },
+  "servers": [
+    {
+      "id": "server-1",
+      "host": "api-1.partsfinder.internal",
+      "port": 3000,
+      "weight": 50,
+      "maxConnections": 5000,
+      "healthCheckPath": "/health"
+    },
+    {
+      "id": "server-2",
+      "host": "api-2.partsfinder.internal",
+      "port": 3000,
+      "weight": 30,
+      "maxConnections": 3000,
+      "healthCheckPath": "/health"
+    },
+    {
+      "id": "server-3",
+      "host": "api-3.partsfinder.internal",
+      "port": 3000,
+      "weight": 20,
+      "maxConnections": 2000,
+      "healthCheckPath": "/health"
+    }
+  ],
+  "monitoring": {
+    "enabled": true,
+    "metricsEndpoint": "/metrics",
+    "loggingLevel": "info"
+  }
+}
