@@ -1,0 +1,140 @@
+name: Performance Testing
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 0 * * 0'  # Weekly on Sunday
+
+jobs:
+  performance-test:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Build application
+        run: npm run build
+      
+      - name: Start application
+        run: |
+          npm start &
+          sleep 10
+          curl http://localhost:3000/health
+      
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+      
+      - name: Run ramp-up load test
+        run: |
+          k6 run --out json=load-tests/results/ramp-up.json load-tests/ramp-up.js
+        env:
+          BASE_URL: http://localhost:3000
+      
+      - name: Run spike test
+        run: |
+          k6 run --out json=load-tests/results/spike-test.json load-tests/spike-test.js
+        env:
+          BASE_URL: http://localhost:3000
+      
+      - name: Analyze results
+        run: |
+          node scripts/analyze-performance.js
+      
+      - name: Check performance thresholds
+        run: |
+          # Fail if p95 > 500ms
+          P95=$(cat load-tests/results/ramp-up.json | jq '.metrics.http_req_duration.values.p95')
+          if (( $(echo "$P95 > 500" | bc -l) )); then
+            echo "Performance threshold exceeded: p95 = ${P95}ms"
+            exit 1
+          fi
+          
+          # Fail if error rate > 1%
+          ERROR_RATE=$(cat load-tests/results/ramp-up.json | jq '.metrics.http_req_failed.values.rate')
+          if (( $(echo "$ERROR_RATE > 0.01" | bc -l) )); then
+            echo "Error rate threshold exceeded: ${ERROR_RATE}"
+            exit 1
+          fi
+      
+      - name: Upload test results
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: performance-test-results
+          path: load-tests/results/
+      
+      - name: Comment PR with results
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const fs = require('fs');
+            const results = JSON.parse(fs.readFileSync('load-tests/results/ramp-up.json'));
+            
+            const comment = `
+            ## Performance Test Results
+            
+            | Metric | Value | Threshold | Status |
+            |--------|-------|-----------|--------|
+            | p50 Response Time | ${results.metrics.http_req_duration.values.p50}ms | < 100ms | ${results.metrics.http_req_duration.values.p50 < 100 ? '✅' : '⚠️'} |
+            | p95 Response Time | ${results.metrics.http_req_duration.values.p95}ms | < 500ms | ${results.metrics.http_req_duration.values.p95 < 500 ? '✅' : '❌'} |
+            | p99 Response Time | ${results.metrics.http_req_duration.values.p99}ms | < 2000ms | ${results.metrics.http_req_duration.values.p99 < 2000 ? '✅' : '❌'} |
+            | Error Rate | ${(results.metrics.http_req_failed.values.rate * 100).toFixed(2)}% | < 1% | ${results.metrics.http_req_failed.values.rate < 0.01 ? '✅' : '❌'} |
+            | Throughput | ${results.metrics.http_reqs.values.rate.toFixed(2)} req/s | > 100 req/s | ${results.metrics.http_reqs.values.rate > 100 ? '✅' : '❌'} |
+            `;
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  load-test-staging:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+      
+      - name: Run load test against staging
+        run: |
+          k6 run load-tests/ramp-up.js
+        env:
+          BASE_URL: https://staging.partsfinder.com
+          API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
+      
+      - name: Notify team
+        if: failure()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: 'Performance test failed on staging'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
