@@ -1,0 +1,389 @@
+name: Cost Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  # Job to check cost allocation tags compliance
+  check-cost-tags:
+    name: Check Cost Allocation Tags
+    runs-on: ubuntu-latest
+    outputs:
+      tag_compliance: ${{ steps.tag-check.outputs.compliance }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install boto3 pyyaml
+
+      - name: Check cost allocation tags
+        id: tag-check
+        run: |
+          python scripts/check-cost-tags.py \
+            --config config/cost-allocation-tags.json \
+            --path ./terraform ./infrastructure
+        continue-on-error: true
+
+      - name: Upload tag compliance results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cost-tag-compliance
+          path: cost-tag-compliance.json
+
+      - name: Comment PR with results
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            let comment = '## 🏷️ Cost Allocation Tags Check\n\n';
+            try {
+              const results = JSON.parse(fs.readFileSync('cost-tag-compliance.json', 'utf8'));
+              if (results.compliant) {
+                comment += '✅ All resources have required cost allocation tags!\n\n';
+              } else {
+                comment += '⚠️ Some resources are missing required cost allocation tags:\n\n';
+                results.issues.forEach(issue => {
+                  comment += `- \`${issue.resource}\`: ${issue.message}\n`;
+                });
+                comment += '\nPlease add the following mandatory tags to all resources:\n';
+                results.required_tags.forEach(tag => {
+                  comment += `- ` + '`' + tag.key + '`' + ' (' + tag.description + ')\n';
+                });
+              }
+            } catch (e) {
+              comment += '❌ Unable to parse compliance results.\n';
+            }
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job to estimate cost changes
+  estimate-cost-impact:
+    name: Estimate Cost Impact
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    outputs:
+      estimated_cost_change: ${{ steps.cost-estimate.outputs.cost_change }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install boto3 terraform-cost-estimator
+
+      - name: Calculate Terraform cost estimate
+        id: cost-estimate
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          # Calculate cost difference between base and PR
+          git fetch origin ${{ github.base_ref }}
+          git diff origin/${{ github.base_ref }}...HEAD -- '*.tf' > terraform-changes.diff || true
+
+          if [ -s terraform-changes.diff ]; then
+            python scripts/estimate-terraform-cost.py \
+              --diff terraform-changes.diff \
+              --output cost-estimate.json
+          else
+            echo '{"cost_change": 0, "currency": "USD"}' > cost-estimate.json
+          fi
+        continue-on-error: true
+
+      - name: Upload cost estimate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cost-estimate
+          path: cost-estimate.json
+
+      - name: Comment PR with cost estimate
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            let comment = '## 💰 Cost Impact Estimate\n\n';
+            try {
+              const estimate = JSON.parse(fs.readFileSync('cost-estimate.json', 'utf8'));
+              const costChange = estimate.cost_change || 0;
+              const currency = estimate.currency || 'USD';
+
+              if (costChange > 0) {
+                comment += `⚠️ This PR is estimated to **increase** monthly costs by **${currency} ${Math.abs(costChange).toFixed(2)}**\n\n`;
+                comment += 'Please review the resource changes and consider:\n';
+                comment += '- Right-sizing instances\n';
+                comment += '- Using Reserved Instances for stable workloads\n';
+                comment += '- Leveraging Spot instances for non-critical workloads\n';
+                comment += '- Implementing appropriate lifecycle policies\n';
+              } else if (costChange < 0) {
+                comment += `✅ This PR is estimated to **decrease** monthly costs by **${currency} ${Math.abs(costChange).toFixed(2)}**\n\n`;
+                comment += 'Great job optimizing costs! 🎉\n';
+              } else {
+                comment += 'ℹ️ This PR is estimated to have **no significant impact** on monthly costs.\n\n';
+              }
+
+              if (estimate.breakdown && estimate.breakdown.length > 0) {
+                comment += '\n### Cost Breakdown\n\n';
+                comment += '| Resource | Monthly Cost |\n';
+                comment += '|----------|--------------|\n';
+                estimate.breakdown.forEach(item => {
+                  comment += `| ${item.resource} | ${currency} ${item.cost.toFixed(2)} |\n`;
+                });
+              }
+            } catch (e) {
+              comment += 'ℹ️ Unable to estimate cost impact. Manual review required.\n';
+            }
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job to check for cost optimization best practices
+  check-cost-optimization:
+    name: Check Cost Optimization Best Practices
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install boto3 pyyaml
+
+      - name: Check Terraform files for cost optimization
+        id: opt-check
+        run: |
+          python scripts/check-cost-optimization.py \
+            --path ./terraform ./infrastructure \
+            --output optimization-report.json
+        continue-on-error: true
+
+      - name: Upload optimization report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cost-optimization-report
+          path: optimization-report.json
+
+      - name: Comment PR with optimization recommendations
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            let comment = '## 🎯 Cost Optimization Recommendations\n\n';
+            try {
+              const report = JSON.parse(fs.readFileSync('optimization-report.json', 'utf8'));
+
+              if (report.recommendations && report.recommendations.length > 0) {
+                report.recommendations.forEach((rec, index) => {
+                  comment += `${index + 1}. **${rec.title}** (Priority: ${rec.priority})\n`;
+                  comment += `   ${rec.description}\n\n`;
+                });
+
+                comment += '---\n\n';
+                comment += '### 📚 Resources\n';
+                comment += '- [EC2 Optimization Guide](https://docs.partsfinder.com/ec2-optimization)\n';
+                comment += '- [Database Cost Optimization](https://docs.partsfinder.com/database-cost)\n';
+                comment += '- [Storage Optimization](https://docs.partsfinder.com/storage-optimization)\n';
+                comment += '- [Networking Cost Optimization](https://docs.partsfinder.com/networking-costs)\n';
+              } else {
+                comment += '✅ No cost optimization recommendations! Great job following best practices.\n';
+              }
+            } catch (e) {
+              comment += 'ℹ️ Unable to generate optimization recommendations.\n';
+            }
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job to run cost analysis scripts
+  analyze-costs:
+    name: Analyze Costs
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install boto3 pandas matplotlib
+
+      - name: Run cost analysis
+        id: cost-analysis
+        run: |
+          python scripts/analyze-costs.py \
+            --start-date $(date -u -d '30 days ago' +%Y-%m-%d) \
+            --end-date $(date -u +%Y-%m-%d) \
+            --output json \
+            > cost-analysis.json || true
+        continue-on-error: true
+
+      - name: Upload cost analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cost-analysis-report
+          path: cost-analysis.json
+
+  # Job to check for unused resources
+  find-unused-resources:
+    name: Find Unused Resources
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install boto3
+
+      - name: Find unused resources
+        id: unused-check
+        run: |
+          python scripts/find-unused-resources.py \
+            --resource-type all \
+            --output json \
+            > unused-resources.json || true
+        continue-on-error: true
+
+      - name: Upload unused resources report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unused-resources-report
+          path: unused-resources.json
+
+      - name: Comment PR with unused resources
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            let comment = '## 🗑️ Unused Resources Detected\n\n';
+            try {
+              const unused = JSON.parse(fs.readFileSync('unused-resources.json', 'utf8'));
+
+              if (unused.summary && unused.summary.totalUnusedResources > 0) {
+                comment += `Found **${unused.summary.totalUnusedResources}** unused resources with potential monthly savings of **$${unused.summary.totalPotentialMonthlySavings.toFixed(2)}**\n\n`;
+
+                comment += '### Unused Resources\n\n';
+                comment += '| Type | ID | Monthly Cost | Recommendation |\n';
+                comment += '|------|-----|--------------|----------------|\n';
+
+                let count = 0;
+                for (const [type, resources] of Object.entries(unused.resources)) {
+                  if (Array.isArray(resources)) {
+                    resources.slice(0, 10).forEach(resource => {
+                      if (count < 20) {
+                        comment += `| ${resource.type || type} | \`${resource.id}\` | $${resource.monthlyCost.toFixed(2)} | ${resource.recommendation} |\n`;
+                        count++;
+                      }
+                    });
+                  }
+                }
+
+                if (count === 0) {
+                  comment += '| Type | ID | Monthly Cost | Recommendation |\n';
+                }
+
+                comment += '\n---\n\n';
+                comment += '### 💡 Suggested Actions\n';
+                comment += '1. Review the unused resources list\n';
+                comment += '2. Verify resources are truly not needed\n';
+                comment += '3. Use `scripts/auto-cleanup.py --dry-run` to preview cleanup\n';
+                comment += '4. Run `scripts/auto-cleanup.py --live` to remove unused resources\n';
+              } else {
+                comment += '✅ No unused resources detected!\n';
+              }
+            } catch (e) {
+              comment += 'ℹ️ Unable to check for unused resources.\n';
+            }
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  # Job to generate summary
+  cost-check-summary:
+    name: Cost Check Summary
+    runs-on: ubuntu-latest
+    needs: [check-cost-tags, estimate-cost-impact, check-cost-optimization]
+    if: always() && github.event_name == 'pull_request'
+    steps:
+      - name: Generate summary
+        run: |
+          echo "## Cost Check Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Jobs Status" >> $GITHUB_STEP_SUMMARY
+          echo "- Cost Tags Check: ${{ needs.check-cost-tags.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Cost Impact Estimate: ${{ needs.estimate-cost-impact.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Cost Optimization Check: ${{ needs.check-cost-optimization.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Next Steps" >> $GITHUB_STEP_SUMMARY
+          echo "1. Review all comments above for detailed results" >> $GITHUB_STEP_SUMMARY
+          echo "2. Address any compliance issues or optimization recommendations" >> $GITHUB_STEP_SUMMARY
+          echo "3. Approve PR when all cost checks pass" >> $GITHUB_STEP_SUMMARY
