@@ -1,0 +1,397 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "2026 Parts Finder - Database Performance",
+    "tags": ["database", "postgresql", "performance", "monitoring"],
+    "style": "dark",
+    "timezone": "browser",
+    "refresh": "30s",
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Database Health Overview",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "postgresql_up",
+            "legendFormat": "Database Status"
+          },
+          {
+            "expr": "postgresql_stat_database_numbackends",
+            "legendFormat": "Active Connections"
+          },
+          {
+            "expr": "rate(postgresql_stat_database_tup_inserted[5m])",
+            "legendFormat": "Insert Rate"
+          },
+          {
+            "expr": "rate(postgresql_stat_database_tup_updated[5m])",
+            "legendFormat": "Update Rate"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "red",
+                  "value": 0
+                },
+                {
+                  "color": "yellow",
+                  "value": 1
+                },
+                {
+                  "color": "green",
+                  "value": 2
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Query Performance",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.50, rate(postgresql_stat_statements_mean_time_bucket[5m]))",
+            "legendFormat": "P50 Query Time"
+          },
+          {
+            "expr": "histogram_quantile(0.95, rate(postgresql_stat_statements_mean_time_bucket[5m]))",
+            "legendFormat": "P95 Query Time"
+          },
+          {
+            "expr": "histogram_quantile(0.99, rate(postgresql_stat_statements_mean_time_bucket[5m]))",
+            "legendFormat": "P99 Query Time"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Query Time (ms)",
+            "min": 0,
+            "unit": "ms"
+          }
+        ],
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 8
+        },
+        "alert": {
+          "conditions": [
+            {
+              "query": {
+                "queryType": "",
+                "refId": "A",
+                "model": {
+                  "expr": "histogram_quantile(0.95, rate(postgresql_stat_statements_mean_time_bucket[5m]))",
+                  "legendFormat": "P95 Query Time"
+                }
+              },
+              "reducer": {
+                "params": [],
+                "type": "last"
+              },
+              "evaluator": {
+                "params": [100],
+                "type": "gt"
+              }
+            }
+          ],
+          "executionErrorState": "alerting",
+          "for": "2m",
+          "frequency": "10s",
+          "handler": 1,
+          "name": "P95 Query Time Alert",
+          "noDataState": "no_data",
+          "notifications": []
+        }
+      },
+      {
+        "id": 3,
+        "title": "Connection Pool Utilization",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "postgresql_stat_activity_count",
+            "legendFormat": "Total Connections"
+          },
+          {
+            "expr": "postgresql_stat_activity_active",
+            "legendFormat": "Active Connections"
+          },
+          {
+            "expr": "postgresql_stat_activity_idle",
+            "legendFormat": "Idle Connections"
+          },
+          {
+            "expr": "postgresql_max_connections",
+            "legendFormat": "Max Connections"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Connections",
+            "min": 0
+          }
+        ],
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 8
+        }
+      },
+      {
+        "id": 4,
+        "title": "Cache Hit Ratio",
+        "type": "singlestat",
+        "targets": [
+          {
+            "expr": "rate(postgresql_stat_database_blks_hit[5m]) / (rate(postgresql_stat_database_blks_hit[5m]) + rate(postgresql_stat_database_blks_read[5m])) * 100",
+            "legendFormat": "Cache Hit Ratio"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "red",
+                  "value": 0
+                },
+                {
+                  "color": "yellow",
+                  "value": 85
+                },
+                {
+                  "color": "green",
+                  "value": 95
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 6,
+          "x": 0,
+          "y": 17
+        }
+      },
+      {
+        "id": 5,
+        "title": "Database Size",
+        "type": "singlestat",
+        "targets": [
+          {
+            "expr": "postgresql_database_size_bytes",
+            "legendFormat": "Database Size"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes",
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": 0
+                },
+                {
+                  "color": "yellow",
+                  "value": 10000000000
+                },
+                {
+                  "color": "red",
+                  "value": 50000000000
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 6,
+          "x": 6,
+          "y": 17
+        }
+      },
+      {
+        "id": 6,
+        "title": "Replication Lag",
+        "type": "singlestat",
+        "targets": [
+          {
+            "expr": "postgresql_replication_lag_seconds",
+            "legendFormat": "Replication Lag"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": 0
+                },
+                {
+                  "color": "yellow",
+                  "value": 1
+                },
+                {
+                  "color": "red",
+                  "value": 5
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 6,
+          "x": 12,
+          "y": 17
+        }
+      },
+      {
+        "id": 7,
+        "title": "Top Slow Queries",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "topk(10, postgresql_stat_statements_mean_time)",
+            "legendFormat": "Mean Query Time"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 21
+        }
+      },
+      {
+        "id": 8,
+        "title": "Table Sizes",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "topk(10, postgresql_stat_user_tables_size_bytes)",
+            "legendFormat": "Table Size"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 21
+        }
+      },
+      {
+        "id": 9,
+        "title": "Index Usage",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(postgresql_stat_user_indexes_idx_scan[5m])",
+            "legendFormat": "Index Scans"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Scans/sec",
+            "min": 0
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 29
+        }
+      },
+      {
+        "id": 10,
+        "title": "Autovacuum Activity",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(postgresql_stat_user_tables_autovacuum_count[5m])",
+            "legendFormat": "Autovacuum Rate"
+          },
+          {
+            "expr": "rate(postgresql_stat_user_tables_autoanalyze_count[5m])",
+            "legendFormat": "Autoanalyze Rate"
+          }
+        ],
+        "yAxes": [
+          {
+            "label": "Operations/sec",
+            "min": 0
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 29
+        }
+      }
+    ],
+    "annotations": {
+      "list": [
+        {
+          "builtIn": 1,
+          "datasource": "-- Grafana --",
+          "enable": true,
+          "hide": true,
+          "iconColor": "rgba(0, 211, 255, 1)",
+          "name": "Annotations & Alerts",
+          "type": "dashboard"
+        }
+      ]
+    },
+    "editable": true,
+    "gnetId": null,
+    "graphTooltip": 0,
+    "id": null,
+    "links": [
+      {
+        "asDropdown": false,
+        "icon": "external link",
+        "includeVars": false,
+        "keepTime": false,
+        "tags": [],
+        "targetBlank": true,
+        "title": "PostgreSQL Documentation",
+        "tooltip": "",
+        "type": "link",
+        "url": "https://www.postgresql.org/docs/current/monitoring.html"
+      }
+    ],
+    "panels": [],
+    "schemaVersion": 27,
+    "version": 1,
+    "links": []
+  }
+}
