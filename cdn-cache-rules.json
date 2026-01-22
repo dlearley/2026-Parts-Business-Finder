@@ -1,0 +1,43 @@
+{
+  "html": {
+    "browser": "no-cache, no-store, must-revalidate",
+    "cdnTtlSeconds": 0,
+    "forwardQueryString": true,
+    "compress": true
+  },
+  "immutableAssets": {
+    "match": "**/*.[0-9a-f]{8,}.*",
+    "browser": "public, max-age=31536000, immutable",
+    "cdnTtlSeconds": 31536000,
+    "forwardQueryString": false,
+    "compress": true
+  },
+  "revisionedAssets": {
+    "browser": "public, max-age=3600, must-revalidate",
+    "cdnTtlSeconds": 3600,
+    "forwardQueryString": false,
+    "compress": true
+  },
+  "images": {
+    "browser": "public, max-age=2592000",
+    "cdnTtlSeconds": 2592000,
+    "forwardQueryString": false,
+    "compress": false
+  },
+  "api": {
+    "browser": "public, max-age=60, s-maxage=300",
+    "cdnTtlSeconds": 300,
+    "forwardQueryString": true,
+    "compress": true,
+    "vary": [
+      "Accept-Encoding",
+      "Authorization"
+    ]
+  },
+  "userSpecific": {
+    "browser": "private, max-age=300",
+    "cdnTtlSeconds": 0,
+    "forwardQueryString": true,
+    "compress": true
+  }
+}

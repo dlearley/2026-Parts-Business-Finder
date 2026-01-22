@@ -1,0 +1,109 @@
+{
+  "provider": "cloudflare",
+  "zone": {
+    "name": "partsfinder.com",
+    "plan": "pro"
+  },
+  "tls": {
+    "mode": "full_strict",
+    "minVersion": "1.3",
+    "http3": true,
+    "ocspStapling": true
+  },
+  "security": {
+    "ddos": {
+      "enabled": true
+    },
+    "botManagement": {
+      "enabled": true,
+      "mode": "fight"
+    },
+    "rateLimiting": {
+      "rules": [
+        {
+          "name": "asset-burst-protection",
+          "match": "(http.request.uri.path matches \"^/assets/\")",
+          "threshold": 2000,
+          "periodSeconds": 60,
+          "action": "managed_challenge"
+        },
+        {
+          "name": "api-burst-protection",
+          "match": "(http.host eq \"api.partsfinder.com\")",
+          "threshold": 600,
+          "periodSeconds": 60,
+          "action": "block"
+        }
+      ]
+    },
+    "originAuth": {
+      "header": "X-Origin-Secret",
+      "valueEnv": "ORIGIN_SECRET"
+    }
+  },
+  "performance": {
+    "brotli": true,
+    "gzip": true,
+    "earlyHints": true,
+    "tieredCache": true,
+    "cacheReserve": true,
+    "argoSmartRouting": true
+  },
+  "cacheRules": [
+    {
+      "name": "html-no-cache",
+      "match": "(http.request.uri.path ends_with \".html\" or http.request.uri.path eq \"/\")",
+      "browserTtlSeconds": 0,
+      "edgeTtlSeconds": 0,
+      "cacheControl": "no-cache, no-store, must-revalidate"
+    },
+    {
+      "name": "immutable-hashed-assets",
+      "match": "(http.request.uri.path matches \"^/assets/.*\\.[0-9a-f]{8,}\\.(js|css|mjs|map|woff2|woff|ttf|eot|svg)$\")",
+      "browserTtlSeconds": 31536000,
+      "edgeTtlSeconds": 31536000,
+      "cacheControl": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "images-30d",
+      "match": "(http.request.uri.path matches \"^/images/.*\\.(png|jpe?g|webp|avif|gif|svg)$\")",
+      "browserTtlSeconds": 2592000,
+      "edgeTtlSeconds": 2592000,
+      "cacheControl": "public, max-age=2592000"
+    },
+    {
+      "name": "api-short-cache",
+      "match": "(http.host eq \"api.partsfinder.com\")",
+      "browserTtlSeconds": 60,
+      "edgeTtlSeconds": 300,
+      "cacheControl": "public, max-age=60, s-maxage=300",
+      "vary": [
+        "Accept-Encoding",
+        "Authorization"
+      ]
+    }
+  ],
+  "cors": {
+    "enabled": true,
+    "allowOrigin": "*",
+    "allowMethods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "allowHeaders": [
+      "Content-Type"
+    ],
+    "maxAgeSeconds": 86400
+  },
+  "origins": {
+    "api": {
+      "hostname": "api.partsfinder.com",
+      "protocol": "https"
+    },
+    "assets": {
+      "hostname": "assets.partsfinder.com",
+      "protocol": "https"
+    }
+  }
+}

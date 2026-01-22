@@ -1,0 +1,109 @@
+{
+  "Comment": "Parts Business Finder 2026 - static assets + API distribution",
+  "Enabled": true,
+  "HttpVersion": "http2and3",
+  "PriceClass": "PriceClass_All",
+  "Origins": {
+    "Quantity": 2,
+    "Items": [
+      {
+        "Id": "assets-origin",
+        "DomainName": "assets.partsfinder.com",
+        "CustomOriginConfig": {
+          "HTTPPort": 80,
+          "HTTPSPort": 443,
+          "OriginProtocolPolicy": "https-only",
+          "OriginSSLProtocols": {
+            "Quantity": 1,
+            "Items": [
+              "TLSv1.2"
+            ]
+          }
+        },
+        "OriginShield": {
+          "Enabled": true,
+          "OriginShieldRegion": "us-east-1"
+        }
+      },
+      {
+        "Id": "api-origin",
+        "DomainName": "api.partsfinder.com",
+        "CustomOriginConfig": {
+          "HTTPPort": 80,
+          "HTTPSPort": 443,
+          "OriginProtocolPolicy": "https-only",
+          "OriginSSLProtocols": {
+            "Quantity": 1,
+            "Items": [
+              "TLSv1.2"
+            ]
+          }
+        },
+        "OriginShield": {
+          "Enabled": true,
+          "OriginShieldRegion": "us-east-1"
+        }
+      }
+    ]
+  },
+  "DefaultCacheBehavior": {
+    "TargetOriginId": "assets-origin",
+    "ViewerProtocolPolicy": "redirect-to-https",
+    "Compress": true,
+    "AllowedMethods": {
+      "Quantity": 2,
+      "Items": [
+        "GET",
+        "HEAD"
+      ],
+      "CachedMethods": {
+        "Quantity": 2,
+        "Items": [
+          "GET",
+          "HEAD"
+        ]
+      }
+    },
+    "CachePolicyId": "Managed-CachingOptimized"
+  },
+  "CacheBehaviors": {
+    "Quantity": 2,
+    "Items": [
+      {
+        "PathPattern": "/api/*",
+        "TargetOriginId": "api-origin",
+        "ViewerProtocolPolicy": "redirect-to-https",
+        "Compress": true,
+        "AllowedMethods": {
+          "Quantity": 7,
+          "Items": [
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "PUT",
+            "POST",
+            "PATCH",
+            "DELETE"
+          ],
+          "CachedMethods": {
+            "Quantity": 3,
+            "Items": [
+              "GET",
+              "HEAD",
+              "OPTIONS"
+            ]
+          }
+        },
+        "CachePolicyId": "Managed-CachingDisabled",
+        "OriginRequestPolicyId": "Managed-AllViewer"
+      },
+      {
+        "PathPattern": "*.html",
+        "TargetOriginId": "assets-origin",
+        "ViewerProtocolPolicy": "redirect-to-https",
+        "Compress": true,
+        "CachePolicyId": "Managed-CachingDisabled"
+      }
+    ]
+  }
+}

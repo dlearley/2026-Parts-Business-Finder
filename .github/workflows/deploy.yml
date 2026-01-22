@@ -1,0 +1,68 @@
+name: Deploy (Assets + CDN)
+
+on:
+  workflow_dispatch:
+    inputs:
+      asset_dir:
+        description: "Build output directory containing static assets"
+        required: false
+        default: "dist"
+      purge_paths:
+        description: "Comma-separated CDN purge paths, or PURGE_EVERYTHING"
+        required: false
+        default: "/asset-manifest.json,/index.html"
+
+jobs:
+  deploy-assets:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        if: ${{ hashFiles('package.json') != '' }}
+        run: npm ci
+
+      - name: Build
+        if: ${{ hashFiles('package.json') != '' }}
+        env:
+          NODE_ENV: production
+        run: npm run build
+
+      - name: Generate asset manifest (with SRI)
+        env:
+          ASSET_BUILD_DIR: ${{ github.event.inputs.asset_dir }}
+          ASSET_BASE_URL: https://assets.partsfinder.com
+          RELEASE_VERSION: ${{ github.sha }}
+          ASSET_MANIFEST_OUT: asset-manifest.json
+        run: node scripts/generate-manifest.js
+
+      - name: Upload static assets to S3
+        env:
+          ASSET_DIR: ${{ github.event.inputs.asset_dir }}
+          ASSET_BUCKET: ${{ secrets.ASSET_BUCKET }}
+          ASSET_PREFIX: ${{ secrets.ASSET_PREFIX }}
+          ASSET_MANIFEST_PATH: asset-manifest.json
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+        run: bash scripts/upload-assets.sh
+
+      - name: Invalidate CDN cache
+        env:
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+        run: bash scripts/invalidate-cache.sh "${{ github.event.inputs.purge_paths }}"
