@@ -1,0 +1,383 @@
+# Prometheus Alert Rules for Parts Finder Application
+# Critical alerts for production monitoring
+
+groups:
+  - name: application_alerts
+    interval: 30s
+    rules:
+      # Application Health
+      - alert: ApplicationDown
+        expr: up{job="parts-finder"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: parts-finder
+        annotations:
+          summary: "Parts Finder application is down"
+          description: "Parts Finder application has been down for more than 1 minute"
+
+      - alert: HighErrorRate
+        expr: |
+          (rate(http_requests_total{status!~"2.."}[5m])
+          /
+          rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          service: parts-finder
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} for the last 2 minutes"
+
+      - alert: VeryHighErrorRate
+        expr: |
+          (rate(http_requests_total{status!~"2.."}[2m])
+          /
+          rate(http_requests_total[2m])) > 0.2
+        for: 1m
+        labels:
+          severity: critical
+          service: parts-finder
+        annotations:
+          summary: "Very high error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} for the last minute"
+
+      - alert: HighLatencyP99
+        expr: |
+          histogram_quantile(0.99,
+            rate(http_request_duration_seconds_bucket[5m])
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+          service: parts-finder
+        annotations:
+          summary: "High P99 latency detected"
+          description: "P99 latency is {{ $value }}s for the last 5 minutes"
+
+      - alert: VeryHighLatencyP99
+        expr: |
+          histogram_quantile(0.99,
+            rate(http_request_duration_seconds_bucket[2m])
+          ) > 2
+        for: 2m
+        labels:
+          severity: critical
+          service: parts-finder
+        annotations:
+          summary: "Very high P99 latency detected"
+          description: "P99 latency is {{ $value }}s for the last 2 minutes"
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            rate(http_request_duration_seconds_bucket[5m])
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          service: parts-finder
+        annotations:
+          summary: "High P95 latency detected"
+          description: "P95 latency is {{ $value }}s for the last 10 minutes"
+
+  - name: resource_alerts
+    interval: 30s
+    rules:
+      # CPU Utilization
+      - alert: HighCPUUsage
+        expr: |
+          (1 - (rate(container_cpu_usage_seconds_total{container="parts-finder"}[5m]) / kube_pod_container_resource_limits{resource="cpu",container="parts-finder"})) < 0.3
+        for: 10m
+        labels:
+          severity: warning
+          resource: cpu
+        annotations:
+          summary: "High CPU usage detected"
+          description: "CPU usage is above 70% for 10 minutes"
+
+      - alert: VeryHighCPUUsage
+        expr: |
+          (1 - (rate(container_cpu_usage_seconds_total{container="parts-finder"}[5m]) / kube_pod_container_resource_limits{resource="cpu",container="parts-finder"})) < 0.1
+        for: 5m
+        labels:
+          severity: critical
+          resource: cpu
+        annotations:
+          summary: "Very high CPU usage detected"
+          description: "CPU usage is above 90% for 5 minutes"
+
+      # Memory Utilization
+      - alert: HighMemoryUsage
+        expr: |
+          (container_memory_usage_bytes{container="parts-finder"} / kube_pod_container_resource_limits{resource="memory",container="parts-finder"}) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          resource: memory
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is above 80% for 10 minutes"
+
+      - alert: VeryHighMemoryUsage
+        expr: |
+          (container_memory_usage_bytes{container="parts-finder"} / kube_pod_container_resource_limits{resource="memory",container="parts-finder"}) > 0.95
+        for: 5m
+        labels:
+          severity: critical
+          resource: memory
+        annotations:
+          summary: "Very high memory usage detected"
+          description: "Memory usage is above 95% for 5 minutes"
+
+      # Disk Usage
+      - alert: HighDiskUsage
+        expr: |
+          (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.2
+        for: 5m
+        labels:
+          severity: warning
+          resource: disk
+        annotations:
+          summary: "High disk usage detected"
+          description: "Disk usage is above 80%"
+
+      - alert: CriticalDiskUsage
+        expr: |
+          (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.1
+        for: 2m
+        labels:
+          severity: critical
+          resource: disk
+        annotations:
+          summary: "Critical disk usage detected"
+          description: "Disk usage is above 90%"
+
+  - name: database_alerts
+    interval: 30s
+    rules:
+      # Database Health
+      - alert: DatabaseDown
+        expr: pg_up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: database
+        annotations:
+          summary: "Database is down"
+          description: "PostgreSQL database has been down for more than 1 minute"
+
+      - alert: HighDatabaseConnections
+        expr: |
+          pg_stat_database_numbackends / pg_settings_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "High database connection usage"
+          description: "Database connections are at {{ $value | humanizePercentage }} capacity"
+
+      - alert: DatabaseReplicationLag
+        expr: |
+          pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "High database replication lag"
+          description: "Replication lag is {{ $value }}s"
+
+      - alert: CriticalDatabaseReplicationLag
+        expr: |
+          pg_replication_lag_seconds > 300
+        for: 2m
+        labels:
+          severity: critical
+          service: database
+        annotations:
+          summary: "Critical database replication lag"
+          description: "Replication lag is {{ $value }}s"
+
+      - alert: SlowDatabaseQueries
+        expr: |
+          rate(pg_stat_statements_total_exec_time_ms_sum[5m]) / rate(pg_stat_statements_total_exec_time_ms_count[5m]) > 1000
+        for: 10m
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "Slow database queries detected"
+          description: "Average query execution time is {{ $value }}ms"
+
+  - name: cache_alerts
+    interval: 30s
+    rules:
+      # Redis Health
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: cache
+        annotations:
+          summary: "Redis cache is down"
+          description: "Redis has been down for more than 1 minute"
+
+      - alert: LowCacheHitRate
+        expr: |
+          (rate(redis_keyspace_hits_total[5m]) / (rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m]))) < 0.7
+        for: 10m
+        labels:
+          severity: warning
+          service: cache
+        annotations:
+          summary: "Low cache hit rate"
+          description: "Cache hit rate is {{ $value | humanizePercentage }}"
+
+      - alert: HighRedisMemoryUsage
+        expr: |
+          redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          service: cache
+        annotations:
+          summary: "High Redis memory usage"
+          description: "Redis memory usage is {{ $value | humanizePercentage }}"
+
+  - name: deployment_alerts
+    interval: 30s
+    rules:
+      # Deployment Health
+      - alert: DeploymentFailed
+        expr: |
+          kube_deployment_status_replicas_unavailable{deployment="parts-finder"} > 0
+        for: 10m
+        labels:
+          severity: critical
+          resource: deployment
+        annotations:
+          summary: "Deployment has unavailable replicas"
+          description: "Deployment {{ $labels.deployment }} has {{ $value }} unavailable replicas"
+
+      - alert: PodNotReady
+        expr: |
+          kube_pod_status_ready{pod=~"parts-finder-.*",condition="true"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          resource: pod
+        annotations:
+          summary: "Pod is not ready"
+          description: "Pod {{ $labels.pod }} has been not ready for more than 5 minutes"
+
+      - alert: PodCrashLooping
+        expr: |
+          rate(kube_pod_container_status_restarts_total{container="parts-finder"}[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          resource: pod
+        annotations:
+          summary: "Pod is crash looping"
+          description: "Pod {{ $labels.pod }} is restarting frequently"
+
+      - alert: PodStuckInPending
+        expr: |
+          kube_pod_status_phase{pod=~"parts-finder-.*",phase="Pending"} == 1
+        for: 10m
+        labels:
+          severity: warning
+          resource: pod
+        annotations:
+          summary: "Pod is stuck in pending state"
+          description: "Pod {{ $labels.pod }} has been in pending state for more than 10 minutes"
+
+  - name: autoscaling_alerts
+    interval: 30s
+    rules:
+      # HPA Alerts
+      - alert: HPAAtMaxCapacity
+        expr: |
+          kube_hpa_status_current_replicas{hpa="parts-finder-hpa"} == kube_hpa_spec_max_replicas{hpa="parts-finder-hpa"}
+        for: 10m
+        labels:
+          severity: warning
+          resource: hpa
+        annotations:
+          summary: "HPA is at maximum capacity"
+          description: "HPA {{ $labels.hpa }} has reached maximum replicas and cannot scale further"
+
+      - alert: HPA ScalingFrequently
+        expr: |
+          increase(kube_hpa_status_current_replicas[1h]) > 10
+        for: 1h
+        labels:
+          severity: warning
+          resource: hpa
+        annotations:
+          summary: "HPA is scaling frequently"
+          description: "HPA {{ $labels.hpa }} has scaled more than 10 times in the last hour"
+
+  - name: circuit_breaker_alerts
+    interval: 30s
+    rules:
+      # Circuit Breaker
+      - alert: CircuitBreakerOpen
+        expr: circuit_breaker_state{circuit_breaker="api"} > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: circuit-breaker
+        annotations:
+          summary: "Circuit breaker is open"
+          description: "Circuit breaker {{ $labels.circuit_breaker }} has been open for more than 2 minutes"
+
+      - alert: CircuitBreakerOpenTooLong
+        expr: circuit_breaker_state{circuit_breaker="api"} > 0
+        for: 10m
+        labels:
+          severity: critical
+          service: circuit-breaker
+        annotations:
+          summary: "Circuit breaker has been open too long"
+          description: "Circuit breaker {{ $labels.circuit_breaker }} has been open for more than 10 minutes"
+
+  - name: queue_alerts
+    interval: 30s
+    rules:
+      # Queue Depth
+      - alert: HighQueueDepth
+        expr: |
+          queue_length{queue="parts-queue"} > 1000
+        for: 5m
+        labels:
+          severity: warning
+          resource: queue
+        annotations:
+          summary: "High queue depth"
+          description: "Queue {{ $labels.queue }} has {{ $value }} messages pending"
+
+      - alert: VeryHighQueueDepth
+        expr: |
+          queue_length{queue="parts-queue"} > 5000
+        for: 2m
+        labels:
+          severity: critical
+          resource: queue
+        annotations:
+          summary: "Very high queue depth"
+          description: "Queue {{ $labels.queue }} has {{ $value }} messages pending"
+
+      - alert: QueueNotProcessing
+        expr: |
+          rate(queue_messages_processed_total{queue="parts-queue"}[5m]) == 0
+        for: 5m
+        labels:
+          severity: critical
+          resource: queue
+        annotations:
+          summary: "Queue is not being processed"
+          description: "Queue {{ $labels.queue }} has not had messages processed in the last 5 minutes"

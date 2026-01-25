@@ -1,0 +1,320 @@
+# Rolling Deployment for Parts Finder API
+# Zero-downtime rolling updates with health checks
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: parts-finder
+---
+# ============================================
+# Deployment with Rolling Update Strategy
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    deployment-type: rolling
+spec:
+  replicas: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # Can add 1 extra pod during update
+      maxUnavailable: 0  # Never have 0 available pods (zero downtime)
+  selector:
+    matchLabels:
+      app: parts-finder
+  minReadySeconds: 30  # Wait 30s after pod is ready before considering it available
+  revisionHistoryLimit: 10
+  template:
+    metadata:
+      labels:
+        app: parts-finder
+        deployment-type: rolling
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 60  # Allow 60s for graceful shutdown
+      containers:
+      - name: parts-finder
+        image: parts-finder-api:latest
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: DATABASE_URL
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: REDIS_URL
+        - name: SHUTDOWN_TIMEOUT
+          value: "50"  # Seconds before forced shutdown
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+        # Liveness probe - restart container if unhealthy
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+          successThreshold: 1
+        # Readiness probe - stop sending traffic if not ready
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 20
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+          successThreshold: 1
+        # Startup probe - give more time on slow starts
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 30  # Allow up to 5 minutes for startup
+          successThreshold: 1
+        # Lifecycle hooks for graceful shutdown
+        lifecycle:
+          preStop:
+            exec:
+              command: ["/bin/sh", "-c", "sleep 10 && curl -X POST http://localhost:8080/shutdown"]
+---
+# ============================================
+# Service
+# ============================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: parts-finder-svc
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: parts-finder
+  sessionAffinity: None  # No session affinity for stateless API
+---
+# ============================================
+# HorizontalPodAutoscaler
+# ============================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: parts-finder-hpa
+  namespace: parts-finder
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: parts-finder
+  minReplicas: 5
+  maxReplicas: 20
+  metrics:
+  # CPU-based scaling
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  # Memory-based scaling
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  # Custom metric: requests per second
+  - type: Pods
+    pods:
+      metric:
+        name: http_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "1000"
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 60
+      - type: Pods
+        value: 4
+        periodSeconds: 60
+      selectPolicy: Max
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 120
+      - type: Pods
+        value: 2
+        periodSeconds: 120
+      selectPolicy: Min
+---
+# ============================================
+# PodDisruptionBudget
+# ============================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: parts-finder-pdb
+  namespace: parts-finder
+spec:
+  minAvailable: 3  # Always have at least 3 pods available
+  selector:
+    matchLabels:
+      app: parts-finder
+---
+# ============================================
+# Pod Anti-Affinity (spread pods across nodes)
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder
+  namespace: parts-finder
+spec:
+  template:
+    spec:
+      affinity:
+        podAntiAffinity:
+          # Soft anti-affinity - prefer spreading but not required
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - parts-finder
+              topologyKey: kubernetes.io/hostname
+          # Hard anti-affinity on critical nodes
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - parts-finder
+            topologyKey: topology.kubernetes.io/zone
+---
+# ============================================
+# NetworkPolicy
+# ============================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: parts-finder-netpol
+  namespace: parts-finder
+spec:
+  podSelector:
+    matchLabels:
+      app: parts-finder
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector: {}
+    ports:
+    - protocol: TCP
+      port: 8080
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: database
+    ports:
+    - protocol: TCP
+      port: 5432
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: cache
+    ports:
+    - protocol: TCP
+      port: 6379
+  - to: []  # Allow DNS
+    ports:
+    - protocol: UDP
+      port: 53
+---
+# ============================================
+# ConfigMap for monitoring alerts
+# ============================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rolling-update-alerts
+  namespace: parts-finder
+data:
+  alerts.yaml: |
+    groups:
+    - name: rolling_deployment
+      rules:
+      - alert: RollingUpdateProgress
+        expr: |
+          kube_deployment_status_replicas_unavailable{deployment="parts-finder"} > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rolling update in progress"
+          description: "Deployment parts-finder has {{ $value }} unavailable replicas"
+
+      - alert: RollingUpdateStuck
+        expr: |
+          kube_deployment_status_replicas_updated{deployment="parts-finder"}
+          !=
+          kube_deployment_spec_replicas{deployment="parts-finder"}
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Rolling update appears stuck"
+          description: "Rolling update has not completed in 30 minutes"
+
+      - alert: PodsNotReady
+        expr: |
+          kube_pod_status_ready{pod=~"parts-finder-.*",condition="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pods are not ready"
+          description: "Parts Finder pods are not in ready state"

@@ -1,0 +1,335 @@
+# Canary Deployment for Parts Finder API
+# Gradual traffic rollout with automatic rollback
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: parts-finder
+---
+# ============================================
+# Stable Deployment (95% traffic)
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder-stable
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    track: stable
+spec:
+  replicas: 6
+  selector:
+    matchLabels:
+      app: parts-finder
+      track: stable
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: parts-finder
+        track: stable
+        version: v1.0.0
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: parts-finder
+        image: parts-finder-api:stable
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: DATABASE_URL
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: REDIS_URL
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+# ============================================
+# Canary Deployment (5% traffic initially)
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder-canary
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    track: canary
+spec:
+  replicas: 1  # 1/20 = 5% of total replicas
+  selector:
+    matchLabels:
+      app: parts-finder
+      track: canary
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: parts-finder
+        track: canary
+        version: v1.1.0
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: parts-finder
+        image: parts-finder-api:canary
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: DATABASE_URL
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: REDIS_URL
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+# ============================================
+# Stable Service
+# ============================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: parts-finder-stable-svc
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    track: stable
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    name: http
+  selector:
+    app: parts-finder
+    track: stable
+---
+# ============================================
+# Canary Service
+# ============================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: parts-finder-canary-svc
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    track: canary
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    name: http
+  selector:
+    app: parts-finder
+    track: canary
+---
+# ============================================
+# Ingress with Traffic Splitting (using Istio or Nginx)
+# ============================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: parts-finder-ingress
+  namespace: parts-finder
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    nginx.ingress.kubernetes.io/canary: "true"
+    nginx.ingress.kubernetes.io/canary-weight: "5"  # 5% to canary initially
+    nginx.ingress.kubernetes.io/canary-by-header: "X-Canary"
+    nginx.ingress.kubernetes.io/canary-by-header-value: "true"
+    nginx.ingress.kubernetes.io/upstream-keepalive-connections: "100"
+    nginx.ingress.kubernetes.io/upstream-keepalive-timeout: "60"
+    nginx.ingress.kubernetes.io/upstream-keepalive-requests: "1000"
+spec:
+  rules:
+  - host: api.partsfinder.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: parts-finder-stable-svc
+            port:
+              number: 80
+---
+# ============================================
+# Canary Ingress (for Nginx canary annotation)
+# ============================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: parts-finder-canary-ingress
+  namespace: parts-finder
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    nginx.ingress.kubernetes.io/canary: "true"
+    nginx.ingress.kubernetes.io/canary-weight: "5"  # Start at 5%
+spec:
+  rules:
+  - host: api.partsfinder.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: parts-finder-canary-svc
+            port:
+              number: 80
+---
+# ============================================
+# ServiceMonitor for Canary Monitoring
+# ============================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: parts-finder-canary-monitor
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    track: canary
+spec:
+  selector:
+    matchLabels:
+      track: canary
+  endpoints:
+  - port: http
+    interval: 15s
+    path: /metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: parts-finder-stable-monitor
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    track: stable
+spec:
+  selector:
+    matchLabels:
+      track: stable
+  endpoints:
+  - port: http
+    interval: 15s
+    path: /metrics
+---
+# ============================================
+# Rollback Alert (if canary has high error rate)
+# ============================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canary-alert-rules
+  namespace: parts-finder
+data:
+  alerts.yaml: |
+    groups:
+    - name: canary_rollback
+      rules:
+      - alert: CanaryHighErrorRate
+        expr: |
+          rate(http_requests_total{track="canary",status!~"2.."}[5m])
+          /
+          rate(http_requests_total{track="canary"}[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          track: canary
+        annotations:
+          summary: "Canary deployment has high error rate"
+          description: "Canary error rate is {{ $value }}% for the last 2 minutes"
+
+      - alert: CanaryHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            rate(http_request_duration_seconds_bucket{track="canary"}[5m])
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          track: canary
+        annotations:
+          summary: "Canary deployment has high latency"
+          description: "Canary P95 latency is {{ $value }}s"
+
+      - alert: CanaryPodCrashLooping
+        expr: |
+          rate(kube_pod_container_status_restarts_total{container="parts-finder",track="canary"}[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          track: canary
+        annotations:
+          summary: "Canary pods are crash looping"
+          description: "Canary pods are restarting frequently"
