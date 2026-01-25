@@ -1,0 +1,6 @@
+# One endpoint per line:
+# METHOD PATH
+#
+# Examples:
+GET /health
+GET /v1/status
