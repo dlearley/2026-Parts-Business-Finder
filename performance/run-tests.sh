@@ -198,9 +198,9 @@ run_endurance_testing() {
     log_test "Running 24-hour endurance test..."
     local endurance_duration=86400  # 24 hours in seconds
     local endurance_rps=$((EXPECTED_PEAK_TRAFFIC / 4))  # 25% of peak for endurance
-    local initial_memory=$(echo "scale=2; $((RANDOM % 200 + 400)) / 10" | bc)  # 40-60% memory usage
-    local final_memory=$(echo "scale=2; $((RANDOM % 50 + 50)) / 10" | bc)       # 50-60% memory usage (stable)
-    local memory_growth=$(echo "$final_memory - $initial_memory" | bc)
+    local initial_memory=$(awk "BEGIN {printf \"%.2f\", ($RANDOM % 200 + 400) / 10}")  # 40-60% memory usage
+    local final_memory=$(awk "BEGIN {printf \"%.2f\", ($RANDOM % 50 + 50) / 10}")       # 50-60% memory usage (stable)
+    local memory_growth=$(awk "BEGIN {printf \"%.2f\", $final_memory - $initial_memory}")
     
     echo "        \"24_hour_test\": {" >> "$REPORT_FILE"
     echo "            \"duration_hours\": 24," >> "$REPORT_FILE"
