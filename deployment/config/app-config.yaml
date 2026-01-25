@@ -1,0 +1,59 @@
+# Application Configuration for Parts Finder
+# This configuration is used for staging and production deployments
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: parts-finder-config
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+data:
+  # Application Settings
+  NODE_ENV: "production"
+  PORT: "8080"
+  LOG_LEVEL: "info"
+
+  # Health Check Settings
+  HEALTH_CHECK_INTERVAL: "30"
+  HEALTH_CHECK_TIMEOUT: "5"
+  HEALTH_CHECK_RETRIES: "3"
+
+  # Database Settings
+  DB_POOL_MIN: "5"
+  DB_POOL_MAX: "50"
+  DB_CONNECTION_TIMEOUT: "10"
+  DB_QUERY_TIMEOUT: "30"
+
+  # Redis Settings
+  REDIS_MAX_RETRIES: "3"
+  REDIS_RETRY_DELAY: "100"
+  REDIS_CONNECTION_TIMEOUT: "5000"
+
+  # API Settings
+  API_RATE_LIMIT: "1000"
+  API_RATE_WINDOW: "60"
+  API_TIMEOUT: "30"
+
+  # Circuit Breaker Settings
+  CIRCUIT_BREAKER_THRESHOLD: "5"
+  CIRCUIT_BREAKER_TIMEOUT: "60"
+  CIRCUIT_BREAKER_HALF_OPEN_MAX_CALLS: "3"
+
+  # Retry Settings
+  MAX_RETRIES: "3"
+  RETRY_DELAY: "100"
+  RETRY_BACKOFF: "2"
+
+  # Cache Settings
+  CACHE_TTL: "300"
+  CACHE_MAX_SIZE: "1000"
+
+  # Pagination Settings
+  DEFAULT_PAGE_SIZE: "20"
+  MAX_PAGE_SIZE: "100"
+
+  # Timeout Settings
+  REQUEST_TIMEOUT: "30"
+  CONNECT_TIMEOUT: "10"
+  IDLE_TIMEOUT: "120"

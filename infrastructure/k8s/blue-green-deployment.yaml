@@ -1,0 +1,352 @@
+# Blue-Green Deployment for Parts Finder API
+# Zero-downtime deployment with instant rollback capability
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: parts-finder
+---
+# ============================================
+# ConfigMaps
+# ============================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: parts-finder-config
+  namespace: parts-finder
+data:
+  NODE_ENV: "production"
+  PORT: "8080"
+  LOG_LEVEL: "info"
+---
+# ============================================
+# Secrets
+# ============================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: parts-finder-secrets
+  namespace: parts-finder
+type: Opaque
+data:
+  DATABASE_URL: cG9zdGdyZXNxbDovL3BhcnRzZmluZGVyOnBhc3N3b3JkQHBvc3RncmVzLXByaW1hcnk6NTQzMi9wYXJ0c2ZpbmRlcg==
+  REDIS_URL: cmVkaXM6Ly9yZWRpczo2Mzc5
+---
+# ============================================
+# Blue Deployment (Current)
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder-blue
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    version: blue
+    deployment: blue-green
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: parts-finder
+      version: blue
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: parts-finder
+        version: blue
+        deployment: blue-green
+    spec:
+      containers:
+      - name: parts-finder
+        image: parts-finder-api:blue
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: parts-finder-config
+              key: NODE_ENV
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: DATABASE_URL
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: REDIS_URL
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+# ============================================
+# Green Deployment (New Version)
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parts-finder-green
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    version: green
+    deployment: blue-green
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: parts-finder
+      version: green
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: parts-finder
+        version: green
+        deployment: blue-green
+    spec:
+      containers:
+      - name: parts-finder
+        image: parts-finder-api:green
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: NODE_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: parts-finder-config
+              key: NODE_ENV
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: DATABASE_URL
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: parts-finder-secrets
+              key: REDIS_URL
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+# ============================================
+# Blue Service
+# ============================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: parts-finder-blue-svc
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    version: blue
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: parts-finder
+    version: blue
+---
+# ============================================
+# Green Service
+# ============================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: parts-finder-green-svc
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+    version: green
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: parts-finder
+    version: green
+---
+# ============================================
+# Main Service (Points to Blue or Green)
+# ============================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: parts-finder-svc
+  namespace: parts-finder
+  labels:
+    app: parts-finder
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+    name: http
+  selector:
+    app: parts-finder
+    version: blue  # Default to blue, change to green to switch traffic
+---
+# ============================================
+# HorizontalPodAutoscaler
+# ============================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: parts-finder-blue-hpa
+  namespace: parts-finder
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: parts-finder-blue
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 120
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: parts-finder-green-hpa
+  namespace: parts-finder
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: parts-finder-green
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 120
+---
+# ============================================
+# PodDisruptionBudget
+# ============================================
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: parts-finder-blue-pdb
+  namespace: parts-finder
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: parts-finder
+      version: blue
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: parts-finder-green-pdb
+  namespace: parts-finder
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: parts-finder
+      version: green
