@@ -1,0 +1,333 @@
+# Prometheus Alerting Rules
+# Parts Business Finder Incident Management System
+
+groups:
+  - name: production_incidents
+    interval: 30s
+    rules:
+      # P0: API Gateway Complete Failure
+      - alert: APIGatewayCompleteFailure
+        expr: |
+          rate(http_requests_total{job="api-gateway", status!~"2.."}[5m]) > 0.25
+        for: 5m
+        labels:
+          severity: P0
+          incident_type: production
+          service: api-gateway
+        annotations:
+          summary: "API Gateway returning errors > 25%"
+          description: "API Gateway is returning errors at {{ $value | humanizePercentage }} for 5 minutes"
+          runbook: "https://docs.partsfinder.com/runbooks/01-api-gateway-failures.md"
+          impact: "All customers may be experiencing service unavailability"
+          action: "Check API Gateway status and review runbook"
+
+      # P0: All Application Servers Down
+      - alert: AllApplicationServersDown
+        expr: |
+          up{job="api"} == 0
+        for: 2m
+        labels:
+          severity: P0
+          incident_type: production
+          service: api
+        annotations:
+          summary: "All API servers are down"
+          description: "All API servers are unreachable for 2 minutes"
+          runbook: "https://docs.partsfinder.com/runbooks/03-application-server-failures.md"
+          impact: "Complete service unavailability"
+          action: "Check application pods and review runbook"
+
+      # P0: Database Cluster Down
+      - alert: DatabaseClusterDown
+        expr: |
+          pg_up{job="postgres"} == 0
+        for: 2m
+        labels:
+          severity: P0
+          incident_type: production
+          service: database
+        annotations:
+          summary: "PostgreSQL database cluster is down"
+          description: "PostgreSQL primary database is unreachable for 2 minutes"
+          runbook: "https://docs.partsfinder.com/runbooks/02-database-connection-pool-exhaustion.md"
+          impact: "Complete service unavailability"
+          action: "Check database cluster and review runbook"
+
+      # P0: Authentication Service Down
+      - alert: AuthenticationServiceDown
+        expr: |
+          up{job="auth-service"} == 0
+        for: 2m
+        labels:
+          severity: P0
+          incident_type: production
+          service: auth
+        annotations:
+          summary: "Authentication service is down"
+          description: "Authentication service is unreachable for 2 minutes"
+          runbook: "https://docs.partsfinder.com/runbooks/10-authentication-authorization-issues.md"
+          impact: "Users unable to log in"
+          action: "Check auth service and review runbook"
+
+      # P1: Database Connection Pool Exhaustion
+      - alert: DatabaseConnectionPoolExhaustion
+        expr: |
+          pg_stat_activity_count / pg_settings_max_connections > 0.9
+        for: 5m
+        labels:
+          severity: P1
+          incident_type: production
+          service: database
+        annotations:
+          summary: "Database connection pool > 90% utilized"
+          description: "Database connection pool is {{ $value | humanizePercentage }} utilized"
+          runbook: "https://docs.partsfinder.com/runbooks/02-database-connection-pool-exhaustion.md"
+          impact: "Service degradation, potential connection errors"
+          action: "Check database connections and review runbook"
+
+      # P1: High API Error Rate
+      - alert: HighAPIErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m])) by (service)
+          /
+          sum(rate(http_requests_total[5m])) by (service) > 0.25
+        for: 10m
+        labels:
+          severity: P1
+          incident_type: production
+          service: "{{ $labels.service }}"
+        annotations:
+          summary: "High error rate on {{ $labels.service }}"
+          description: "Error rate on {{ $labels.service }} is {{ $value | humanizePercentage }}"
+          runbook: "https://docs.partsfinder.com/runbooks/01-api-gateway-failures.md"
+          impact: "Service degradation for many customers"
+          action: "Check service logs and review runbook"
+
+      # P1: Redis Cache Down
+      - alert: RedisCacheDown
+        expr: |
+          redis_up == 0
+        for: 5m
+        labels:
+          severity: P1
+          incident_type: production
+          service: cache
+        annotations:
+          summary: "Redis cache is down"
+          description: "Redis cache is unreachable for 5 minutes"
+          runbook: "https://docs.partsfinder.com/runbooks/05-cache-system-failures.md"
+          impact: "Increased database load, slow responses"
+          action: "Check Redis cluster and review runbook"
+
+      # P1: Search Service Down
+      - alert: SearchServiceDown
+        expr: |
+          elasticsearch_cluster_health_status{color="red"} == 1
+        for: 5m
+        labels:
+          severity: P1
+          incident_type: production
+          service: search
+        annotations:
+          summary: "Elasticsearch cluster health is red"
+          description: "Elasticsearch cluster is in red state for 5 minutes"
+          runbook: "https://docs.partsfinder.com/runbooks/04-search-index-issues.md"
+          impact: "Search functionality unavailable"
+          action: "Check Elasticsearch cluster and review runbook"
+
+      # P1: Payment Gateway Failure
+      - alert: PaymentGatewayFailure
+        expr: |
+          sum(rate(http_requests_total{endpoint="/v1/payments", status=~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{endpoint="/v1/payments"}[5m])) > 0.25
+        for: 10m
+        labels:
+          severity: P1
+          incident_type: production
+          service: payments
+        annotations:
+          summary: "Payment gateway error rate > 25%"
+          description: "Payment gateway is failing at {{ $value | humanizePercentage }}"
+          runbook: "https://docs.partsfinder.com/runbooks/07-payment-processor-failures.md"
+          impact: "Customers unable to complete purchases"
+          action: "Check payment integration and review runbook"
+
+      # P1: CRM Integration Failure
+      - alert: CRMIntegrationFailure
+        expr: |
+          sum(rate(http_requests_total{endpoint="/crm/*", status=~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{endpoint="/crm/*"}[5m])) > 0.25
+        for: 15m
+        labels:
+          severity: P1
+          incident_type: production
+          service: crm
+        annotations:
+          summary: "CRM integration error rate > 25%"
+          description: "CRM integration is failing at {{ $value | humanizePercentage }}"
+          runbook: "https://docs.partsfinder.com/runbooks/06-crm-integration-failures.md"
+          impact: "Customer data not syncing to CRM"
+          action: "Check CRM integration and review runbook"
+
+      # P2: High API Latency
+      - alert: HighAPILatency
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 15m
+        labels:
+          severity: P2
+          incident_type: production
+        annotations:
+          summary: "API p95 latency > 2s"
+          description: "API p95 latency is {{ $value }}s"
+          runbook: "https://docs.partsfinder.com/runbooks/09-performance-degradation.md"
+          impact: "Slow user experience"
+          action: "Check performance metrics and review runbook"
+
+      # P2: Database Query Performance
+      - alert: SlowDatabaseQueries
+        expr: |
+          pg_stat_statements_mean_exec_time_seconds > 5
+        for: 15m
+        labels:
+          severity: P2
+          incident_type: production
+          service: database
+        annotations:
+          summary: "Database queries averaging > 5s"
+          description: "Average query execution time is {{ $value }}s"
+          runbook: "https://docs.partsfinder.com/runbooks/08-database-performance-issues.md"
+          impact: "Slow performance across services"
+          action: "Check slow queries and review runbook"
+
+      # P2: High Memory Usage
+      - alert: HighMemoryUsage
+        expr: |
+          (container_memory_usage_bytes / container_spec_memory_limit_bytes) > 0.9
+        for: 15m
+        labels:
+          severity: P2
+          incident_type: production
+          service: "{{ $labels.container }}"
+        annotations:
+          summary: "High memory usage on {{ $labels.container }}"
+          description: "Memory usage is {{ $value | humanizePercentage }}"
+          impact: "Risk of OOM kills"
+          action: "Check pod memory usage and consider scaling"
+
+      # P2: Low Cache Hit Rate
+      - alert: LowCacheHitRate
+        expr: |
+          (rate(redis_keyspace_hits_total[5m])
+           /
+           (rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m]))) < 0.5
+        for: 15m
+        labels:
+          severity: P2
+          incident_type: production
+          service: cache
+        annotations:
+          summary: "Cache hit rate < 50%"
+          description: "Cache hit rate is {{ $value | humanizePercentage }}"
+          runbook: "https://docs.partsfinder.com/runbooks/05-cache-system-failures.md"
+          impact: "Increased database load"
+          action: "Check cache configuration and usage"
+
+  - name: security_incidents
+    interval: 30s
+    rules:
+      # P0: High Rate of Failed Authentication
+      - alert: HighFailedAuthenticationRate
+        expr: |
+          sum(rate(auth_requests_total{status="failed"}[5m])) > 100
+        for: 5m
+        labels:
+          severity: P0
+          incident_type: security
+          service: auth
+        annotations:
+          summary: "High rate of failed authentication attempts"
+          description: "Failed authentication rate is {{ $value }}/sec"
+          runbook: "https://docs.partsfinder.com/runbooks/10-authentication-authorization-issues.md"
+          impact: "Potential brute force attack"
+          action: "Check auth logs and implement rate limiting"
+
+      # P0: Data Breach Detection
+      - alert: PotentialDataBreach
+        expr: |
+          sum(rate(external_data_transfer_bytes[5m])) > 10737418240  # 10 GB/5min
+        for: 5m
+        labels:
+          severity: P0
+          incident_type: security
+        annotations:
+          summary: "Unusual high data transfer rate detected"
+          description: "Data transfer rate is {{ $value | humanize }}/sec"
+          impact: "Potential data breach"
+          action: "Investigate immediately, notify security team"
+
+      # P1: Unauthorized Access Attempts
+      - alert: UnauthorizedAccessAttempts
+        expr: |
+          sum(rate(http_requests_total{status="401"}[5m])) > 50
+        for: 10m
+        labels:
+          severity: P1
+          incident_type: security
+        annotations:
+          summary: "High rate of unauthorized access attempts"
+          description: "401 errors at {{ $value }}/sec"
+          impact: "Potential security issue"
+          action: "Check authentication logs"
+
+  - name: business_continuity
+    interval: 30s
+    rules:
+      # P0: Database Replication Lag
+      - alert: DatabaseReplicationLag
+        expr: |
+          pg_stat_replication_lag_seconds > 300
+        for: 5m
+        labels:
+          severity: P0
+          incident_type: business_continuity
+          service: database
+        annotations:
+          summary: "Database replication lag > 5 minutes"
+          description: "Replication lag is {{ $value }}s"
+          runbook: "https://docs.partsfinder.com/docs/dr/01-bc-dr-overview.md"
+          impact: "Risk of data loss if primary fails"
+          action: "Check replication and consider failover"
+
+      # P1: Backup Failure
+      - alert: DatabaseBackupFailed
+        expr: |
+          pg_backup_last_success_time_hours > 26
+        labels:
+          severity: P1
+          incident_type: business_continuity
+          service: database
+        annotations:
+          summary: "Database backup has not succeeded in 26+ hours"
+          description: "Last successful backup was {{ $value }} hours ago"
+          runbook: "https://docs.partsfinder.com/docs/dr/01-bc-dr-overview.md"
+          impact: "Risk of data loss"
+          action: "Check backup jobs and logs"
+
+      # P1: Disk Space Critical
+      - alert: DiskSpaceCritical
+        expr: |
+          (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.1
+        for: 10m
+        labels:
+          severity: P1
+          incident_type: business_continuity
+        annotations:
+          summary: "Disk space < 10%"
+          description: "Disk {{ $labels.device }} has {{ $value | humanizePercentage }} free"
+          impact: "Risk of service disruption"
+          action: "Free disk space or expand storage"
