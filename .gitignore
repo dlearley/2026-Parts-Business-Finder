@@ -1,0 +1,13 @@
+# Data strategy scripts and documentation
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Data exports and temporary files
+*.csv
+*.sql
+*.dump
+*.json
+!data-templates.md
+!scripts/*.py
