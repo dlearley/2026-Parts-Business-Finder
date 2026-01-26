@@ -1,0 +1,58 @@
+# SLA/SLO definitions for Phase 15 (edit to match your services)
+#
+# Conventions:
+# - sli: what is measured
+# - slo: target objective
+# - window: evaluation window
+
+version: 1
+windowDefaults:
+  availability: 30d
+  latency: 7d
+  errorRate: 7d
+
+services:
+  - name: api
+    slis:
+      availability:
+        description: Successful request ratio (2xx/3xx) at edge or gateway.
+        metric: http_requests_total
+        goodEventFilter: 'code=~"2..|3.."'
+        badEventFilter: 'code=~"5.."'
+      latency:
+        description: p95 request duration.
+        metric: http_request_duration_seconds
+        percentile: 0.95
+      errorRate:
+        description: 5xx ratio over total requests.
+        metric: http_requests_total
+        numeratorFilter: 'code=~"5.."'
+        denominatorFilter: '*'
+    slos:
+      availability:
+        target: 0.999
+        window: 30d
+      latency:
+        targetP95Ms: 200
+        window: 7d
+      errorRate:
+        target: 0.001
+        window: 7d
+
+  - name: database
+    slis:
+      queryLatency:
+        description: p95 query latency (from DB monitoring/APM).
+        metric: db_query_duration_seconds
+        percentile: 0.95
+      connectionSaturation:
+        description: connection pool utilization.
+        metric: db_connections_in_use
+    slos:
+      queryLatency:
+        targetP95Ms: 200
+        window: 7d
+
+notes:
+  - Replace metrics/filters with your actual metric names and labels.
+  - For strict SLA reporting, prefer edge/gateway metrics + synthetic checks.
