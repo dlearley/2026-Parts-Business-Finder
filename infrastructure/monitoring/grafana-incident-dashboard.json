@@ -1,0 +1,268 @@
+# Incident Management Dashboard - Grafana Dashboard
+{
+  "dashboard": {
+    "title": "Incident Management Overview",
+    "tags": ["incidents", "operations"],
+    "timezone": "browser",
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Active Incidents by Severity",
+        "type": "stat",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "targets": [
+          {
+            "expr": "sum(incidents_total{status=~'open|investigating|mitigating'}) by (severity)",
+            "legendFormat": "{{severity}}"
+          }
+        ],
+        "options": {
+          "displayMode": "gradient",
+          "orientation": "horizontal",
+          "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}
+        },
+        "fieldConfig": {
+          "defaults": {
+            "color": {"mode": "thresholds"},
+            "thresholds": {
+              "steps": [
+                {"value": null, "color": "red"},
+                {"value": 0, "color": "red"},
+                {"value": 1, "color": "orange"},
+                {"value": 2, "color": "yellow"},
+                {"value": 3, "color": "green"}
+              ],
+              "mode": "absolute"
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Incident Trends (Last 7 Days)",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+        "targets": [
+          {
+            "expr": "sum(incidents_total)",
+            "legendFormat": "Total",
+            "refId": "A"
+          },
+          {
+            "expr": "sum(incidents_total{severity='P0'})",
+            "legendFormat": "P0",
+            "refId": "B"
+          },
+          {
+            "expr": "sum(incidents_total{severity='P1'})",
+            "legendFormat": "P1",
+            "refId": "C"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "drawStyle": "line",
+              "lineInterpolation": "smooth",
+              "fillOpacity": 10
+            }
+          }
+        }
+      },
+      {
+        "id": 3,
+        "title": "MTTD - Mean Time to Detect (Days)",
+        "type": "gauge",
+        "gridPos": {"h": 6, "w": 6, "x": 0, "y": 8},
+        "targets": [
+          {
+            "expr": "avg(incident_time_to_detect_seconds{status='resolved'} != 0)",
+            "legendFormat": "MTTD"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "min": 0,
+            "max": 600,
+            "thresholds": {
+              "steps": [
+                {"value": 0, "color": "green"},
+                {"value": 60, "color": "yellow"},
+                {"value": 300, "color": "red"}
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 4,
+        "title": "MTTR - Mean Time to Respond (Days)",
+        "type": "gauge",
+        "gridPos": {"h": 6, "w": 6, "x": 6, "y": 8},
+        "targets": [
+          {
+            "expr": "avg(incident_time_to_respond_seconds{status='resolved'} != 0)",
+            "legendFormat": "MTTR"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "min": 0,
+            "max": 1800,
+            "thresholds": {
+              "steps": [
+                {"value": 0, "color": "green"},
+                {"value": 300, "color": "yellow"},
+                {"value": 900, "color": "red"}
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 5,
+        "title": "MTTResolution - Mean Time to Resolution (Days)",
+        "type": "gauge",
+        "gridPos": {"h": 6, "w": 6, "x": 12, "y": 8},
+        "targets": [
+          {
+            "expr": "avg(incident_time_to_resolve_seconds{status='resolved'} != 0)",
+            "legendFormat": "MTTResolution"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "min": 0,
+            "max": 14400,
+            "thresholds": {
+              "steps": [
+                {"value": 0, "color": "green"},
+                {"value": 3600, "color": "yellow"},
+                {"value": 7200, "color": "red"}
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 6,
+        "title": "RTO/RPO Compliance Rate",
+        "type": "gauge",
+        "gridPos": {"h": 6, "w": 6, "x": 18, "y": 8},
+        "targets": [
+          {
+            "expr": "(sum(incident_rto_compliant) / sum(incident_rto_measured)) * 100",
+            "legendFormat": "RTO"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "min": 0,
+            "max": 100,
+            "thresholds": {
+              "steps": [
+                {"value": 0, "color": "red"},
+                {"value": 90, "color": "yellow"},
+                {"value": 99, "color": "green"}
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 7,
+        "title": "Incidents by Type",
+        "type": "piechart",
+        "gridPos": {"h": 8, "w": 8, "x": 0, "y": 14},
+        "targets": [
+          {
+            "expr": "sum(incidents_total{status='resolved'}) by (incident_type)",
+            "legendFormat": "{{incident_type}}"
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "title": "Recent Incidents",
+        "type": "table",
+        "gridPos": {"h": 8, "w": 16, "x": 8, "y": 14},
+        "targets": [
+          {
+            "expr": "incidents_total",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {"__name__": true, "__value__": true},
+              "indexByName": {
+                "incident_number": 0,
+                "title": 1,
+                "severity": 2,
+                "status": 3,
+                "detected_at": 4,
+                "duration_minutes": 5
+              },
+              "renameByName": {
+                "incident_number": "Number",
+                "title": "Title",
+                "severity": "Severity",
+                "status": "Status",
+                "detected_at": "Detected",
+                "duration_minutes": "Duration (min)"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Open Action Items by Priority",
+        "type": "stat",
+        "gridPos": {"h": 6, "w": 12, "x": 0, "y": 22},
+        "targets": [
+          {
+            "expr": "sum(action_items_total{status!='completed'}) by (priority)",
+            "legendFormat": "{{priority}}"
+          }
+        ],
+        "options": {
+          "displayMode": "gradient",
+          "orientation": "horizontal"
+        }
+      },
+      {
+        "id": 10,
+        "title": "SLA Breach Rate (Last 30 Days)",
+        "type": "stat",
+        "gridPos": {"h": 6, "w": 12, "x": 12, "y": 22},
+        "targets": [
+          {
+            "expr": "(sum(incidents_sla_breached) / sum(incidents_total)) * 100",
+            "legendFormat": "SLA Breach %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "thresholds": {
+              "steps": [
+                {"value": 0, "color": "green"},
+                {"value": 5, "color": "yellow"},
+                {"value": 10, "color": "red"}
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}
