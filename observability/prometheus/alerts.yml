@@ -1,0 +1,52 @@
+groups:
+  - name: phase15-core
+    rules:
+      - alert: APIHighErrorRate
+        expr: |
+          (sum(rate(http_requests_total{job="api",code=~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{job="api"}[5m]))) > 0.005
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High API 5xx rate"
+          description: "API 5xx rate > 0.5% for 5m. Investigate recent deploys, DB saturation, and upstream failures."
+
+      - alert: APIHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job="api"}[5m])) by (le)) > 0.3
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High API p95 latency"
+          description: "API p95 latency > 300ms for 10m. Check CPU/memory, DB latency, cache hit rate, and integrations."
+
+      - alert: DBConnectionSaturation
+        expr: |
+          (max(db_connections_in_use{job="postgres"}) / max(db_connections_max{job="postgres"})) > 0.9
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connection pool saturation"
+          description: "DB connections >90% for 5m. Consider scaling app, increasing pool, or investigating connection leaks."
+
+      - alert: NodeCPUHigh
+        expr: avg(rate(node_cpu_seconds_total{mode!="idle"}[5m])) by (instance) > 0.8
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU >80% for 15m. Correlate with latency/error rate before paging."
+
+      - alert: DiskSpaceLow
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) < 0.15
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space"
+          description: "Disk free <15% for 30m. Validate log growth and retention policies."

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/known-issue.schema.json",
+  "title": "KnownIssue",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "severity", "component", "description", "status"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^KI-\\d{3,}$" },
+    "severity": { "type": "string", "enum": ["P1", "P2", "P3", "P4"] },
+    "component": { "type": "string" },
+    "description": { "type": "string" },
+    "customerImpact": { "type": ["string", "null"] },
+    "workaround": { "type": ["string", "null"] },
+    "status": { "type": "string", "enum": ["open", "in_progress", "fixed", "monitoring"] },
+    "eta": { "type": ["string", "null"], "format": "date" },
+    "owner": { "type": ["string", "null"] },
+    "references": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}
