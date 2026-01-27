@@ -1,0 +1,16 @@
+# Troubleshooting Runbooks
+
+- [API performance degradation](./api-performance-degradation.md)
+- [Database connection issues](./db-connection-issues.md)
+- [Memory leaks / resource exhaustion](./memory-leaks-resource-exhaustion.md)
+- [High CPU / disk usage](./high-cpu-disk.md)
+- [Network connectivity problems](./network-connectivity.md)
+- [AuthN/AuthZ failures](./auth-failures.md)
+- [Payment processor failures](./payment-failures.md)
+- [CRM sync failures](./crm-sync-failures.md)
+- [Search index corruption](./search-index-corruption.md)
+- [Cache inconsistency](./cache-inconsistency.md)
+- [Data migration rollback](./data-migration-rollback.md)
+- [Customer data access issues](./customer-data-access.md)
+- [Third-party outages](./third-party-outages.md)
+- [DNS and domain issues](./dns-domain-issues.md)
