@@ -1,0 +1,26 @@
+# Change Management System - Requirements
+
+# FastAPI and dependencies
+fastapi==0.95.2
+uvicorn==0.22.0
+python-dotenv==1.0.0
+
+# Database
+asyncpg==0.27.0
+databases[postgresql]==0.7.0
+sqlalchemy==2.0.15
+psycopg2-binary==2.9.6
+
+# Pydantic for data validation
+pydantic==1.10.7
+email-validator==2.0.0
+
+# HTTP client for notifications
+httpx==0.24.1
+
+# For type hints
+typing-extensions==4.5.0
+
+# For testing
+pytest==7.4.0
+pytest-asyncio==0.21.0
