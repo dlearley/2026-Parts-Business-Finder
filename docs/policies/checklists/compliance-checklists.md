@@ -1,0 +1,110 @@
+# Comprehensive Compliance Checklists
+
+## 1. Data Protection Compliance Checklist
+- [ ] Data classification scheme defined and documented.
+- [ ] Data owner assigned for each dataset.
+- [ ] Data retention periods documented and enforced.
+- [ ] Secure deletion/anonymization procedures implemented.
+- [ ] AES-256 encryption enabled for all Level 4 & 5 data at rest.
+- [ ] TLS 1.2+ enforced for all data in transit.
+- [ ] Access controls based on least privilege principle.
+- [ ] Data Processing Agreements (DPAs) signed with all vendors.
+- [ ] Data subject rights (access, erasure) procedures in place.
+- [ ] Privacy notices published and accessible to customers.
+- [ ] Incident response and breach notification policies active.
+- [ ] Periodic data quality checks performed.
+- [ ] Data residency requirements identified and met.
+- [ ] Data masking implemented for non-production environments.
+- [ ] Consent management system implemented for marketing data.
+- [ ] Privacy by Design principles integrated into SDLC.
+- [ ] Regular DPIAs conducted for new processing activities.
+- [ ] Cross-border data transfer mechanisms (SCCs) in place.
+- [ ] Subprocessor list maintained and updated.
+- [ ] Records of processing activities (ROPA) maintained.
+- [ ] Personal data minimisation principles applied.
+- [ ] Encryption keys managed separately from data.
+- [ ] Data restoration capability tested periodically.
+- [ ] Anonymization techniques verified for effectiveness.
+- [ ] Third-party data sharing limited to specific purpose.
+- [ ] Breach notification timeline (72h) tested in drills.
+
+## 2. Security Controls Checklist
+- [ ] MFA enabled for all administrative and employee access.
+- [ ] SSO integrated with all supported business applications.
+- [ ] Password policy (complexity, length) enforced.
+- [ ] Access reviews conducted quarterly for all systems.
+- [ ] Vulnerability scanning (SAST/DAST) automated in CI/CD.
+- [ ] Infrastructure vulnerability scanning (GuardDuty/Inspector) active.
+- [ ] Security patches applied within SLA (Critical: 48h, High: 30 days).
+- [ ] Network segmentation (VPCs, Subnets) implemented.
+- [ ] Firewall/Security Group rules follow "deny all" by default.
+- [ ] Intrusion Detection System (IDS) monitoring production traffic.
+- [ ] Centralized logging and alerting active for all systems.
+- [ ] Endpoint security (Antivirus, Disk Encryption) on all laptops.
+- [ ] Physical security controls active for office/server locations.
+- [ ] API rate limiting and authentication enforced.
+- [ ] Secrets management (e.g., AWS Secrets Manager) used for all keys.
+- [ ] Infrastructure as Code (IaC) used for all environment changes.
+- [ ] DDoS protection (e.g., AWS Shield) active.
+- [ ] Web Application Firewall (WAF) protecting public endpoints.
+- [ ] Code review process includes security checks.
+- [ ] Hardened OS images used for all production servers.
+- [ ] Remote access requires VPN + MFA.
+- [ ] Periodic penetration testing by third parties.
+- [ ] Logging of all administrative actions.
+- [ ] Immutable logs stored in separate account/region.
+- [ ] Automatic session termination for inactive users.
+
+## 3. Personnel & Access Checklist
+- [ ] Access request form completed for new hires/role changes.
+- [ ] Manager approval obtained for all access requests.
+- [ ] Data owner approval obtained for sensitive data access.
+- [ ] Background checks completed for all employees.
+- [ ] Security awareness training completed during onboarding.
+- [ ] Annual security refresher training completed by all staff.
+- [ ] Role-specific security training (e.g., OWASP for devs) completed.
+- [ ] MFA enrolled and verified for new users.
+- [ ] Audit trail configured for all privileged account activity.
+- [ ] Offboarding procedure documented and checklist followed.
+- [ ] Access revoked within 24 hours of termination.
+- [ ] Signed Non-Disclosure Agreement (NDA) on file.
+- [ ] Employee handbook includes security responsibilities.
+- [ ] Clear desk and clear screen policy communicated.
+- [ ] Reporting process for lost/stolen devices.
+- [ ] Disciplinary process for security violations documented.
+- [ ] Contractor access limited by contract end dates.
+- [ ] Remote work security guidelines provided.
+- [ ] Social engineering awareness drills performed.
+- [ ] Privileged access requires temporary "just-in-time" elevation.
+- [ ] Separation of duties enforced (e.g., Dev vs. Ops).
+- [ ] Emergency access ("break glass") procedures documented.
+- [ ] Access reviews include verification of "need to know".
+- [ ] Periodic review of physical access logs.
+- [ ] Staff trained on incident reporting procedures.
+
+## 4. Compliance & Audit Checklist
+- [ ] Records of Processing Activities (ROPA) current and reviewed.
+- [ ] Data Protection Impact Assessments (DPIA) completed for high-risk projects.
+- [ ] CCPA opt-out mechanisms tested and functional.
+- [ ] SOC 2 control matrix updated and evidence collected.
+- [ ] Risk assessment performed and documented annually.
+- [ ] Internal audit of security controls performed annually.
+- [ ] External audit findings tracked to remediation.
+- [ ] Compliance dashboard operational and reviewed by management.
+- [ ] Regulatory changes monitored and policies updated within 30 days.
+- [ ] Evidence retention policy (7 years) enforced for audit logs.
+- [ ] BC/DR plans tested and results documented annually.
+- [ ] ISO 27001 Statement of Applicability maintained.
+- [ ] Compliance report presented to Board of Directors quarterly.
+- [ ] Inventory of all software and hardware assets maintained.
+- [ ] Software licenses tracked and compliant.
+- [ ] Audit logs protected from tampering/deletion.
+- [ ] Vendor risk assessments completed before onboarding.
+- [ ] Annual review of critical vendor security.
+- [ ] Legal review of all data processing contracts.
+- [ ] Public privacy policy matches internal practices.
+- [ ] Accessibility requirements (WCAG) for privacy tools met.
+- [ ] Ethics and anti-bribery policies in place.
+- [ ] Incident response post-mortem reports archived.
+- [ ] Training completion rates monitored and reported.
+- [ ] Compliance gaps included in corporate risk register.
