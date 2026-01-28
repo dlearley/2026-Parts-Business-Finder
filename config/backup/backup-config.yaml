@@ -1,0 +1,165 @@
+# BC/DR Backup System Configuration
+
+# Database Configuration
+database:
+  host: "${DATABASE_HOST}"
+  port: 5432
+  name: "${DATABASE_NAME}"
+  user: "${DATABASE_USER}"
+  password_env: "DATABASE_PASSWORD"
+
+# S3 Backup Storage Configuration
+primary_backup_bucket: "${PRIMARY_BACKUP_BUCKET}"
+secondary_backup_bucket: "${SECONDARY_BACKUP_BUCKET}"
+tertiary_backup_bucket: "${TERTIARY_BACKUP_BUCKET}"
+
+# Configuration Backup Buckets
+primary_config_backup_bucket: "${PRIMARY_CONFIG_BACKUP_BUCKET}"
+secondary_config_backup_bucket: "${SECONDARY_CONFIG_BACKUP_BUCKET}"
+
+# Redis Configuration
+redis:
+  host: "${REDIS_HOST}"
+  port: 6379
+  password_env: "REDIS_PASSWORD"
+
+# Elasticsearch Configuration
+elasticsearch:
+  url: "${ELASTICSEARCH_URL}"
+  username: "${ELASTICSEARCH_USERNAME}"
+  password_env: "ELASTICSEARCH_PASSWORD"
+
+# Backup Scheduling Configuration
+scheduling:
+  incremental_backup_interval: "1h"        # Every hour
+  full_backup_schedule: "0 2 * * 0"       # Every Sunday at 2 AM
+  config_backup_interval: "6h"            # Every 6 hours
+  appdata_backup_interval: "4h"           # Every 4 hours
+  cleanup_schedule: "0 3 * * 1"           # Every Monday at 3 AM
+
+# Backup Retention Configuration
+retention:
+  incremental_backups: 30                  # Keep incremental backups for 30 days
+  full_backups: 2555                      # Keep full backups for 7 years
+  config_backups: 2555                     # Keep config backups for 7 years
+  appdata_backups: 90                      # Keep app data backups for 90 days
+  compliance_backups: 2555                 # Keep compliance backups for 7 years
+
+# Encryption Configuration
+encryption:
+  enabled: true
+  algorithm: "AES256"
+  key_env: "BACKUP_ENCRYPTION_KEY"
+  gpg_compression_level: 1
+  s2k_mode: 3
+  s2k_digest_algo: "SHA512"
+  s2k_count: 65536
+
+# Verification Configuration
+verification:
+  enabled: true
+  checksum_algorithm: "sha256"
+  verify_after_backup: true
+  verify_schedule: "0 */6 * * *"           # Every 6 hours
+  integrity_check_timeout: 3600           # 1 hour timeout
+
+# Cross-Region Replication
+replication:
+  enabled: true
+  primary_to_secondary: true
+  primary_to_tertiary: true
+  secondary_to_tertiary: true
+  replication_time_limit: 3600            # 1 hour for replication
+
+# Monitoring and Alerting
+monitoring:
+  cloudwatch_namespace: "BC/DR/Backup"
+  metrics_enabled: true
+  alerting:
+    sns_topic_arn: "${SNS_TOPIC_ARN}"
+    slack_webhook_url: "${SLACK_WEBHOOK_URL}"
+    email_notifications: true
+    alert_on_failure: true
+    alert_on_delay: true
+    alert_on_verification_failure: true
+
+# Database Specific Settings
+postgres:
+  wal_archiving: true
+  backup_method: "pg_basebackup"
+  compression: true
+  parallel_jobs: 4
+  max_wal_sender_processes: 10
+
+# Application Data Backup Settings
+application_data:
+  redis_backup: true
+  elasticsearch_backup: true
+  file_backup: true
+  exclude_patterns:
+    - "*.tmp"
+    - "*.log"
+    - "/var/log/*"
+    - "/tmp/*"
+
+# Compliance and Audit
+compliance:
+  immutable_backups: true
+  worm_storage: true
+  audit_logging: true
+  retention_lock: true
+  compliance_mode: "GOVERNANCE"            # or "COMPLIANCE"
+
+# Performance Tuning
+performance:
+  max_concurrent_backups: 3
+  backup_timeout: 7200                     # 2 hours
+  network_timeout: 300                     # 5 minutes
+  connection_timeout: 60                    # 1 minute
+  retry_attempts: 3
+  retry_delay: 30                          # seconds
+
+# Environment Variables (to be set externally)
+environment:
+  ENVIRONMENT: "production"
+  LOG_LEVEL: "INFO"
+
+# Notification Settings
+notifications:
+  backup_success_channels:
+    - "sns"
+    - "slack"
+  backup_failure_channels:
+    - "sns"
+    - "slack"
+    - "email"
+  verification_failure_channels:
+    - "sns"
+    - "slack"
+  delay_threshold_minutes: 30              # Alert if backup takes longer than this
+
+# Backup Size Limits
+size_limits:
+  max_backup_size_gb: 1000                 # 1TB limit
+  warn_threshold_gb: 800                   # Warn at 800GB
+  compression_ratio_target: 0.7           # Target 70% compression ratio
+
+# Testing Configuration
+testing:
+  automated_restore_testing: true
+  restore_test_frequency: "0 4 * * *"      # Daily at 4 AM
+  test_restore_timeout: 3600               # 1 hour
+  test_environment_prefix: "backup-test-"
+  notify_on_test_failure: true
+
+# Regional Configuration
+regions:
+  primary:
+    region: "us-east-1"
+    availability_zones: ["us-east-1a", "us-east-1b", "us-east-1c"]
+  secondary:
+    region: "us-west-2"
+    availability_zones: ["us-west-2a", "us-west-2b", "us-west-2c"]
+  tertiary:
+    region: "eu-west-1"
+    availability_zones: ["eu-west-1a", "eu-west-1b"]
