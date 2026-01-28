@@ -1,0 +1,73 @@
+# BC/DR Monitoring Configuration
+
+# CloudWatch Monitoring
+cloudwatch:
+  namespace: "BC/DR"
+  region: "us-east-1"
+  retention_days: 2555  # 7 years for compliance
+
+# Metrics Configuration
+metrics:
+  collection_interval: 60  # seconds
+  custom_metrics_enabled: true
+  performance_metrics: true
+  compliance_metrics: true
+
+# Alerting Configuration
+alerting:
+  sns_enabled: true
+  slack_enabled: true
+  email_enabled: true
+  escalation_enabled: true
+  
+  severity_levels:
+    critical:
+      response_time: 15_minutes
+      channels: ["sms", "phone", "slack", "email"]
+    high:
+      response_time: 1_hour
+      channels: ["slack", "email"]
+    medium:
+      response_time: 4_hours
+      channels: ["slack"]
+    low:
+      response_time: 24_hours
+      channels: ["email"]
+
+# Dashboard Configuration
+dashboards:
+  operational:
+    name: "BC/DR Operations Dashboard"
+    refresh_interval: 30_seconds
+    time_range: "1h"
+  
+  compliance:
+    name: "BC/DR Compliance Dashboard"
+    refresh_interval: 3600_seconds
+    time_range: "30d"
+  
+  executive:
+    name: "BC/DR Executive Summary"
+    refresh_interval: 86400_seconds
+    time_range: "7d"
+
+# Log Aggregation
+logs:
+  enabled: true
+  retention_days: 2555  # 7 years for compliance
+  encryption_enabled: true
+  centralization_enabled: true
+
+# Performance Monitoring
+performance:
+  enabled: true
+  baseline_tracking: true
+  trend_analysis: true
+  capacity_planning: true
+
+# Security Monitoring
+security:
+  enabled: true
+  access_monitoring: true
+  change_tracking: true
+  compliance_auditing: true

@@ -1,0 +1,19 @@
+# Namespace for BC/DR operations
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bc-dr
+  labels:
+    name: bc-dr
+    environment: production
+    component: business-continuity
+---
+# Namespace for monitoring
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    name: monitoring
+    environment: production
+    component: monitoring
