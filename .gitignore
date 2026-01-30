@@ -1,0 +1,113 @@
+# Dependencies
+node_modules/
+vendor/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+out/
+*.egg-info/
+__pycache__/
+*.pyc
+
+# Test results
+coverage/
+.nyc_output/
+test-results/
+*.test-results.xml
+
+# Load test results
+scripts/load-testing/results/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# OS files
+.DS_Store
+Thumbs.db
+*.log
+
+# Environment files
+.env
+.env.local
+.env.*.local
+*.env
+
+# Secrets (never commit)
+secrets/
+*.pem
+*.key
+*.crt
+*.p12
+.secrets
+
+# Terraform
+infrastructure/terraform/.terraform/
+infrastructure/terraform/*.tfstate
+infrastructure/terraform/*.tfstate.*
+infrastructure/terraform/*.tfvars
+infrastructure/terraform/crash.log
+infrastructure/terraform/*.auto.tfvars
+
+# Kubernetes
+kubeconfig
+*.kubeconfig
+
+# AWS
+.aws/
+aws-credentials
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+
+# Logs
+logs/
+*.log
+
+# Local development
+.local/
+local-config.yaml
+
+# Docker
+docker-compose.override.yml
+.docker/
+
+# Backup files
+*.backup
+*.sql
+*.dump
+
+# Archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+
+# Binary files
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Editor backups
+*~
+\#*\#
+.\#*
+
+# Monitoring local data
+monitoring/data/
+grafana-data/
+prometheus-data/
