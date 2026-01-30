@@ -1,0 +1,552 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id                String            @id @default(cuid())
+  email             String            @unique
+  name              String?
+  image             String?
+  passwordHash      String?
+  emailVerified     DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  
+  // Preferences
+  preferredCurrency String            @default("USD")
+  preferredUnits    String            @default("metric")
+  locale            String            @default("en")
+  
+  // Privacy Settings
+  trackingConsent   Boolean           @default(false)
+  emailNotifications Boolean          @default(true)
+  pushNotifications  Boolean          @default(false)
+  
+  // Relationships
+  savedSearches     SavedSearch[]
+  favorites         Favorite[]
+  priceAlerts       PriceAlert[]
+  stockAlerts       StockAlert[]
+  recentSearches    RecentSearch[]
+  browsedParts      BrowseHistory[]
+  reviews           Review[]
+  accounts          Account[]
+  sessions          Session[]
+  comparisons       Comparison[]
+
+  @@index([email])
+}
+
+model Account {
+  id                String   @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Parts Catalog
+model Part {
+  id               String   @id @default(cuid())
+  sku              String   @unique
+  name             String
+  description      String?
+  shortDescription String?
+  
+  // Categorization
+  categoryId       String
+  category         Category @relation(fields: [categoryId], references: [id])
+  manufacturerId   String?
+  manufacturer     Manufacturer? @relation(fields: [manufacturerId], references: [id])
+  
+  // Specifications (JSON)
+  specifications   String   @default("{}") // JSON string
+  
+  // Compliance & Certifications
+  certifications   String   @default("[]") // JSON array
+  
+  // Status
+  condition        String   @default("new") // new, refurbished, used
+  status           String   @default("active") // active, discontinued, pending
+  
+  // Images
+  imageUrl         String?
+  images           String   @default("[]") // JSON array of URLs
+  
+  // Technical Documents
+  datasheetUrl     String?
+  
+  // SEO
+  slug             String   @unique
+  metaTitle        String?
+  metaDescription  String?
+  
+  // Timestamps
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  
+  // Relationships
+  vendorOffers     VendorOffer[]
+  favorites        Favorite[]
+  priceAlerts      PriceAlert[]
+  stockAlerts      StockAlert[]
+  browsedBy        BrowseHistory[]
+  reviews          Review[]
+  comparisons      ComparisonItem[]
+  relatedParts     PartRelation[]    @relation("SourcePart")
+  relatedTo        PartRelation[]    @relation("RelatedPart")
+  
+  // Search Indexing
+  searchVector     String?
+
+  @@index([categoryId])
+  @@index([manufacturerId])
+  @@index([sku])
+  @@index([slug])
+  @@index([status])
+  @@index([condition])
+  @@index([name])
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  icon        String?
+  imageUrl    String?
+  
+  // Hierarchy
+  parentId    String?
+  parent      Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  
+  // Status
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relationships
+  parts       Part[]
+  
+  @@index([parentId])
+  @@index([slug])
+}
+
+model Manufacturer {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  logoUrl     String?
+  website     String?
+  country     String?
+  
+  // Status
+  isActive    Boolean  @default(true)
+  isVerified  Boolean  @default(false)
+  
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relationships
+  parts       Part[]
+
+  @@index([slug])
+}
+
+// Vendors
+model Vendor {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  logoUrl         String?
+  website         String?
+  contactEmail    String?
+  contactPhone    String?
+  
+  // Location
+  country         String?
+  address         String?
+  latitude        Float?
+  longitude       Float?
+  
+  // Ratings
+  averageRating   Float    @default(0)
+  totalReviews    Int      @default(0)
+  
+  // Status
+  isActive        Boolean  @default(true)
+  isVerified      Boolean  @default(false)
+  
+  // Shipping Info
+  shippingInfo    String   @default("{}") // JSON
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relationships
+  offers          VendorOffer[]
+
+  @@index([slug])
+}
+
+model VendorOffer {
+  id              String   @id @default(cuid())
+  vendorId        String
+  vendor          Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  partId          String
+  part            Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  // Pricing
+  price           Float
+  currency        String   @default("USD")
+  originalPrice   Float?
+  bulkPricing     String   @default("[]") // JSON array
+  
+  // Availability
+  stockStatus     String   @default("in_stock") // in_stock, out_of_stock, pre_order, discontinued
+  stockQuantity   Int?
+  leadTime        String?
+  
+  // Shipping
+  shippingCost    Float?
+  estimatedDelivery String?
+  
+  // Status
+  isActive        Boolean  @default(true)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([vendorId, partId])
+  @@index([vendorId])
+  @@index([partId])
+  @@index([stockStatus])
+  @@index([price])
+}
+
+// User Interactions
+model SavedSearch {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  name        String
+  query       String   @default("")
+  filters     String   @default("{}") // JSON
+  
+  // Alert Settings
+  alertEnabled Boolean @default(false)
+  alertFrequency String @default("daily") // instant, daily, weekly
+  lastAlertSent DateTime?
+  
+  // Usage Stats
+  useCount    Int      @default(0)
+  lastUsedAt  DateTime?
+  
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partId    String
+  part      Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  notes     String?
+  
+  createdAt DateTime @default(now())
+
+  @@unique([userId, partId])
+  @@index([userId])
+  @@index([partId])
+}
+
+model PriceAlert {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partId        String
+  part          Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  targetPrice   Float
+  currentPrice  Float?
+  
+  // Alert Settings
+  alertFrequency String  @default("instant") // instant, daily, weekly
+  isActive      Boolean  @default(true)
+  
+  // Status
+  triggeredAt   DateTime?
+  notifiedAt    DateTime?
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, partId])
+  @@index([userId])
+  @@index([partId])
+}
+
+model StockAlert {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partId      String
+  part        Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  isActive    Boolean  @default(true)
+  notifiedAt  DateTime?
+  
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, partId])
+  @@index([userId])
+  @@index([partId])
+}
+
+model RecentSearch {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  query     String
+  filters   String   @default("{}") // JSON
+  resultCount Int    @default(0)
+  
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model BrowseHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partId    String
+  part      Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  viewCount Int      @default(1)
+  duration  Int      @default(0) // seconds
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, partId])
+  @@index([userId])
+  @@index([partId])
+  @@index([createdAt])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partId    String
+  part      Part     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  rating    Int      // 1-5
+  title     String?
+  content   String
+  
+  // Helpfulness
+  helpfulCount Int   @default(0)
+  
+  // Verification
+  isVerified Boolean @default(false)
+  
+  // Moderation
+  status    String   @default("pending") // pending, approved, rejected
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([partId])
+  @@index([rating])
+  @@index([status])
+}
+
+model Comparison {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  name      String   @default("Comparison")
+  shareId   String   @unique @default(cuid())
+  
+  items     ComparisonItem[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([shareId])
+}
+
+model ComparisonItem {
+  id           String     @id @default(cuid())
+  comparisonId String
+  comparison   Comparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+  partId       String
+  part         Part       @relation(fields: [partId], references: [id], onDelete: Cascade)
+  
+  sortOrder    Int        @default(0)
+  
+  createdAt    DateTime   @default(now())
+
+  @@unique([comparisonId, partId])
+  @@index([comparisonId])
+  @@index([partId])
+}
+
+model PartRelation {
+  id           String @id @default(cuid())
+  sourcePartId String
+  sourcePart   Part   @relation("SourcePart", fields: [sourcePartId], references: [id], onDelete: Cascade)
+  relatedPartId String
+  relatedPart  Part   @relation("RelatedPart", fields: [relatedPartId], references: [id], onDelete: Cascade)
+  
+  relationType String // similar, complementary, replacement
+  score        Float  @default(0)
+  
+  createdAt    DateTime @default(now())
+
+  @@unique([sourcePartId, relatedPartId])
+  @@index([sourcePartId])
+  @@index([relatedPartId])
+  @@index([relationType])
+}
+
+// Analytics & Tracking
+model SearchAnalytics {
+  id          String   @id @default(cuid())
+  query       String
+  filters     String   @default("{}")
+  resultCount Int      @default(0)
+  
+  // User info (anonymized)
+  sessionId   String?
+  userId      String?
+  
+  // Performance
+  latencyMs   Int      @default(0)
+  
+  // Outcome
+  clickedPartId String?
+  
+  createdAt   DateTime @default(now())
+
+  @@index([query])
+  @@index([createdAt])
+}
+
+model PopularSearch {
+  id        String   @id @default(cuid())
+  query     String   @unique
+  count     Int      @default(1)
+  
+  lastSearchedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([count])
+  @@index([lastSearchedAt])
+}
+
+model RecommendationClick {
+  id               String   @id @default(cuid())
+  recommendationType String // similar, complementary, popular, trending
+  sourcePartId     String?
+  recommendedPartId String
+  
+  // User info
+  sessionId        String?
+  userId           String?
+  
+  // Outcome
+  converted        Boolean  @default(false)
+  
+  createdAt        DateTime @default(now())
+
+  @@index([recommendationType])
+  @@index([recommendedPartId])
+  @@index([createdAt])
+}
+
+model PageView {
+  id        String   @id @default(cuid())
+  path      String
+  
+  // User info
+  sessionId String?
+  userId    String?
+  
+  // Device info
+  userAgent String?
+  viewport  String?
+  
+  // Performance metrics
+  lcp       Float?   // Largest Contentful Paint
+  fid       Float?   // First Input Delay
+  cls       Float?   // Cumulative Layout Shift
+  ttfb      Float?   // Time to First Byte
+  
+  // Duration
+  duration  Int      @default(0) // seconds
+  
+  createdAt DateTime @default(now())
+
+  @@index([path])
+  @@index([sessionId])
+  @@index([createdAt])
+}
