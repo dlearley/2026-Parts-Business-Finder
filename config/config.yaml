@@ -1,0 +1,128 @@
+# AI/ML Analytics Platform Configuration
+
+# General Settings
+app:
+  name: "AI-ML Analytics Platform"
+  version: "1.0.0"
+  environment: "production"
+  debug: false
+  log_level: "INFO"
+
+# Database Configuration
+database:
+  postgres:
+    host: "${DB_HOST:-localhost}"
+    port: "${DB_PORT:-5432}"
+    name: "${DB_NAME:-analytics}"
+    user: "${DB_USER:-analytics}"
+    password: "${DB_PASSWORD:-}" 
+    pool_size: 20
+    max_overflow: 10
+  redis:
+    host: "${REDIS_HOST:-localhost}"
+    port: "${REDIS_PORT:-6379}"
+    db: 0
+
+# ML Model Configuration
+models:
+  # Demand Forecasting
+  forecasting:
+    models:
+      - arima
+      - prophet
+      - lstm
+      - xgboost
+    ensemble_method: "weighted_average"
+    forecast_horizon: 28  # 4 weeks
+    confidence_intervals: [0.8, 0.95]
+    retrain_frequency: "weekly"
+    accuracy_threshold:
+      mape: 0.15
+      rmse: null
+    
+  # Dynamic Pricing
+  pricing:
+    elasticity_method: "log_linear"
+    optimization_objective: "revenue"
+    min_margin_percent: 10
+    max_price_change_percent: 20
+    price_stability_hours: 24
+    fairness_checks: true
+    
+  # Vendor Analytics
+  vendor_analytics:
+    churn_model:
+      algorithm: "xgboost"
+      threshold: 0.7
+      features:
+        - sales_volume
+        - satisfaction_score
+        - response_time
+        - compliance_rate
+    risk_score_weights:
+      fraud: 0.3
+      compliance: 0.2
+      financial: 0.25
+      operational: 0.15
+      reputation: 0.1
+      
+  # Anomaly Detection
+  anomaly_detection:
+    methods:
+      - isolation_forest
+      - local_outlier_factor
+      - autoencoder
+    ensemble: true
+    sensitivity: 0.95
+    false_positive_target: 0.05
+    check_frequency: "daily"
+    
+  # Market Analysis
+  market_analysis:
+    trend_detection_window: 90  # days
+    forecast_horizon: 180  # 6 months
+    external_data_sources:
+      - industry_reports
+      - patent_filings
+      - supply_chain_news
+
+# API Configuration
+api:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 4
+  cors_origins:
+    - "http://localhost:3000"
+    - "https://app.example.com"
+  rate_limit:
+    requests_per_minute: 100
+    
+# Monitoring & Alerting
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+  mlflow:
+    enabled: true
+    tracking_uri: "${MLFLOW_TRACKING_URI:-http://localhost:5000}"
+  alerts:
+    channels:
+      - slack
+      - email
+    slack_webhook: "${SLACK_WEBHOOK_URL:-}"
+    email_recipients:
+      - "ml-team@example.com"
+      - "data-team@example.com"
+    
+# Data Quality
+data_quality:
+  completeness_threshold: 0.95
+  accuracy_threshold: 0.90
+  freshness_hours: 24
+  
+# Privacy & Compliance
+privacy:
+  gdpr_compliant: true
+  ccpa_compliant: true
+  data_retention_days: 2555  # 7 years
+  anonymization_enabled: true
