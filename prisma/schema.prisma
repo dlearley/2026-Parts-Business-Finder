@@ -1,0 +1,609 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Customer model - represents both B2B and B2C customers
+model Customer {
+  id                String   @id @default(uuid())
+  email             String   @unique
+  passwordHash      String?
+  firstName         String?
+  lastName          String?
+  company           String?
+  taxId             String?
+  phone             String?
+  isGuest           Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  paymentMethods    PaymentMethod[]
+  orders            Order[]
+  subscriptions     Subscription[]
+  credits           CustomerCredit[]
+  billingAddresses  Address[]
+  savedCards        SavedCard[]
+
+  @@index([email])
+  @@index([company])
+}
+
+// Address model - for shipping and billing addresses
+model Address {
+  id          String   @id @default(uuid())
+  customerId  String
+  type        AddressType @default(BILLING)
+  firstName   String
+  lastName    String
+  line1       String
+  line2       String?
+  city        String
+  state       String
+  postalCode  String
+  country     String
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+enum AddressType {
+  BILLING
+  SHIPPING
+}
+
+// Saved card information (tokenized)
+model SavedCard {
+  id          String   @id @default(uuid())
+  customerId  String
+  stripePaymentMethodId String
+  last4       String
+  brand       CardBrand
+  expiryMonth Int
+  expiryYear  Int
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+enum CardBrand {
+  VISA
+  MASTERCARD
+  AMEX
+  DISCOVER
+  DINERS_CLUB
+  JCB
+  UNIONPAY
+  UNKNOWN
+}
+
+// Payment method (transaction-specific)
+model PaymentMethod {
+  id            String   @id @default(uuid())
+  customerId    String?
+  type          PaymentMethodType
+  provider      PaymentProvider @default(STRIPE)
+  providerId    String?  // e.g., stripe_payment_method_id
+  last4         String?
+  brand         CardBrand?
+  metadata      Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  payments      Payment[]
+
+  @@index([customerId])
+  @@index([providerId])
+}
+
+enum PaymentMethodType {
+  CREDIT_CARD
+  DEBIT_CARD
+  PAYPAL
+  APPLE_PAY
+  GOOGLE_PAY
+  BANK_TRANSFER
+  CRYPTOCURRENCY
+  STORED_CREDIT
+}
+
+enum PaymentProvider {
+  STRIPE
+  PAYPAL
+  SQUARE
+  BRAINTREE
+  ADYEN
+}
+
+// Order model
+model Order {
+  id                String   @id @default(uuid())
+  orderNumber       String   @unique
+  customerId        String
+  currency          String   @default("USD")
+  subtotal          Decimal  @db.Decimal(10, 2)
+  shipping          Decimal  @default(0) @db.Decimal(10, 2)
+  tax               Decimal  @default(0) @db.Decimal(10, 2)
+  discount          Decimal  @default(0) @db.Decimal(10, 2)
+  total             Decimal  @db.Decimal(10, 2)
+  status            OrderStatus @default(PENDING)
+  paymentStatus     PaymentStatus @default(PENDING)
+  paymentMethodId   String?
+  paymentIntentId   String?  // Stripe payment_intent_id
+  paymentCaptureId  String?  // Stripe charge_id
+  couponCode        String?
+  notes             String?
+  metadata          Json?
+  ipAddress         String?
+  userAgent         String?
+  fraudScore        Int?     // 0-100, higher = riskier
+  fraudReasons      String[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  customer          Customer @relation(fields: [customerId], references: [id])
+  paymentMethod     PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+  items             OrderItem[]
+  payments          Payment[]
+  invoice           Invoice?
+
+  @@index([customerId])
+  @@index([orderNumber])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([createdAt])
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  DISPUTED
+}
+
+// Order item
+model OrderItem {
+  id          String   @id @default(uuid())
+  orderId     String
+  productId   String
+  productName String
+  quantity    Int
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  totalPrice  Decimal  @db.Decimal(10, 2)
+  vendorId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([vendorId])
+}
+
+// Payment record
+model Payment {
+  id              String   @id @default(uuid())
+  orderId         String
+  customerId      String
+  paymentMethodId String
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  status          PaymentStatus @default(PENDING)
+  provider        PaymentProvider @default(STRIPE)
+  providerId      String?  // e.g., stripe_charge_id or stripe_payment_intent_id
+  failureCode     String?
+  failureMessage  String?
+  fraudCheck      Boolean  @default(true)
+  fraudScore      Int?
+  fraudDetails    Json?
+  idempotencyKey  String   @unique
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  order           Order     @relation(fields: [orderId], references: [id])
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  refunds         Refund[]
+
+  @@index([orderId])
+  @@index([customerId])
+  @@index([providerId])
+  @@index([idempotencyKey])
+  @@index([createdAt])
+}
+
+// Refund record
+model Refund {
+  id              String   @id @default(uuid())
+  paymentId       String
+  amount          Decimal  @db.Decimal(10, 2)
+  reason          RefundReason
+  status          RefundStatus @default(PENDING)
+  providerId      String?  // e.g., stripe_refund_id
+  refundReason    String?
+  adminNotes      String?
+  processedAt     DateTime?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  payment         Payment  @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum RefundReason {
+  REQUESTED_BY_CUSTOMER
+  PRODUCT_DEFECT
+  WRONG_ITEM
+  ORDER_CANCELLED
+  DUPLICATE_PAYMENT
+  FRAUDULENT
+  OTHER
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// Invoice model
+model Invoice {
+  id              String   @id @default(uuid())
+  invoiceNumber   String   @unique
+  orderId         String   @unique
+  customerId      String
+  currency        String   @default("USD")
+  subtotal        Decimal  @db.Decimal(10, 2)
+  shipping        Decimal  @default(0) @db.Decimal(10, 2)
+  tax             Decimal  @default(0) @db.Decimal(10, 2)
+  discount        Decimal  @default(0) @db.Decimal(10, 2)
+  total           Decimal  @db.Decimal(10, 2)
+  paidAmount      Decimal  @default(0) @db.Decimal(10, 2)
+  dueDate         DateTime?
+  paidDate        DateTime?
+  status          InvoiceStatus @default(DRAFT)
+  paymentTerms    String   @default("Net 0")
+  taxRate         Decimal  @default(0) @db.Decimal(5, 2)
+  taxId           String?  // VAT number
+  notes           String?
+  pdfUrl          String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  order           Order    @relation(fields: [orderId], references: [id])
+
+  @@index([invoiceNumber])
+  @@index([customerId])
+  @@index([orderId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  VIEWED
+  PAID
+  PARTIALLY_PAID
+  OVERDUE
+  VOIDED
+}
+
+// Subscription model
+model Subscription {
+  id              String   @id @default(uuid())
+  customerId      String
+  stripeSubscriptionId String?
+  stripeCustomerId String?
+  stripePriceId   String?
+  name            String
+  description     String?
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  interval        SubscriptionInterval @default(MONTHLY)
+  status          SubscriptionStatus @default(ACTIVE)
+  trialEnd        DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd Boolean @default(false)
+  cancelledAt      DateTime?
+  metadata         Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  customer         Customer @relation(fields: [customerId], references: [id])
+
+  @@index([customerId])
+  @@index([stripeSubscriptionId])
+  @@index([status])
+}
+
+enum SubscriptionInterval {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  UNPAID
+  TRIALING
+  PAUSED
+  INCOMPLETE
+}
+
+// Customer credit (store credit, refunds as credit, etc.)
+model CustomerCredit {
+  id              String   @id @default(uuid())
+  customerId      String
+  amount          Decimal  @db.Decimal(10, 2)
+  balance         Decimal  @db.Decimal(10, 2)
+  reason          String
+  type            CreditType @default(REFUND)
+  expiresAt       DateTime?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  customer        Customer @relation(fields: [customerId], references: [id])
+
+  @@index([customerId])
+  @@index([expiresAt])
+}
+
+enum CreditType {
+  REFUND
+  PROMOTIONAL
+  COMPENSATION
+  PREPAID
+  RETURN
+}
+
+// Coupon/Discount code
+model Coupon {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  description     String?
+  type            CouponType
+  value           Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  minAmount       Decimal? @default(0) @db.Decimal(10, 2)
+  maxUses         Int?
+  usedCount       Int      @default(0)
+  validFrom       DateTime
+  validUntil      DateTime?
+  isActive        Boolean  @default(true)
+  applyToShipping Boolean  @default(false)
+  firstTimeOnly   Boolean  @default(false)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([code])
+  @@index([isActive])
+  @@index([validFrom, validUntil])
+}
+
+enum CouponType {
+  PERCENTAGE
+  FIXED_AMOUNT
+  FREE_SHIPPING
+}
+
+// Dispute/Chargeback record
+model Dispute {
+  id              String   @id @default(uuid())
+  orderId         String?
+  paymentId       String?
+  stripeDisputeId String?
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  reason          String
+  status          DisputeStatus @default(NEEDS_RESPONSE)
+  evidenceRequiredBy DateTime?
+  evidenceSubmittedAt DateTime?
+  evidenceUrl     String?
+  isWon           Boolean?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([stripeDisputeId])
+  @@index([status])
+}
+
+enum DisputeStatus {
+  NEEDS_RESPONSE
+  UNDER_REVIEW
+  CHARGE_REFUNDED
+  WON
+  LOST
+  WARNING_CLOSED
+  WARNING_NEEDS_RESPONSE
+  WARNING_UNDER_REVIEW
+}
+
+// Exchange rate for multi-currency support
+model ExchangeRate {
+  id              String   @id @default(uuid())
+  fromCurrency    String
+  toCurrency      String
+  rate            Decimal  @db.Decimal(18, 6)
+  source          String   @default("stripe")
+  validFrom       DateTime @default(now())
+  validUntil      DateTime?
+  createdAt       DateTime @default(now())
+
+  @@unique([fromCurrency, toCurrency, validFrom])
+  @@index([fromCurrency, toCurrency])
+  @@index([validFrom, validUntil])
+}
+
+// Tax rate configuration
+model TaxRate {
+  id              String   @id @default(uuid())
+  country         String
+  state           String?
+  postalCode      String?
+  rate            Decimal  @db.Decimal(5, 2)
+  name            String
+  type            TaxType @default(SALES)
+  isDefault       Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([country, state])
+  @@index([isActive])
+}
+
+enum TaxType {
+  SALES
+  VAT
+  GST
+  HST
+}
+
+// Vendor payout (for marketplace payments)
+model VendorPayout {
+  id              String   @id @default(uuid())
+  vendorId        String
+  orderId         String?
+  amount          Decimal  @db.Decimal(10, 2)
+  currency        String   @default("USD")
+  fee             Decimal  @default(0) @db.Decimal(10, 2)
+  netAmount       Decimal  @db.Decimal(10, 2)
+  status          PayoutStatus @default(PENDING)
+  stripePayoutId  String?
+  scheduledFor    DateTime?
+  processedAt     DateTime?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([vendorId])
+  @@index([orderId])
+  @@index([status])
+  @@index([scheduledFor])
+}
+
+enum PayoutStatus {
+  PENDING
+  IN_TRANSIT
+  PAID
+  FAILED
+  CANCELLED
+}
+
+// Payment webhook event log
+model WebhookEvent {
+  id              String   @id @default(uuid())
+  provider        PaymentProvider @default(STRIPE)
+  eventType       String
+  eventId         String   @unique
+  payload         Json
+  processed       Boolean  @default(false)
+  errorMessage    String?
+  processedAt     DateTime?
+  createdAt       DateTime @default(now())
+
+  @@index([eventType])
+  @@index([eventId])
+  @@index([processed])
+}
+
+// Fraud detection log
+model FraudLog {
+  id              String   @id @default(uuid())
+  orderId         String?
+  paymentId       String?
+  customerId      String?
+  score           Int      // 0-100
+  level           FraudLevel
+  reasons         String[]
+  actionTaken     FraudAction
+  ipAddress       String?
+  userAgent       String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([customerId])
+  @@index([score])
+  @@index([createdAt])
+}
+
+enum FraudLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FraudAction {
+  ALLOWED
+  BLOCKED
+  MANUAL_REVIEW
+  CHALLENGED
+}
+
+// Payment settings/configuration
+model PaymentSettings {
+  id              String   @id @default(uuid())
+  key             String   @unique
+  value           String
+  description     String?
+  category        String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([key])
+  @@index([category])
+}
