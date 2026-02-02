@@ -1,0 +1,156 @@
+name: parts-customer-finder-analytics
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: parts
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d parts"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.12
+    ports:
+      - "8123:8123"  # HTTP
+      - "9000:9000"  # Native
+    environment:
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: analytics
+    volumes:
+      - ch_data:/var/lib/clickhouse
+      - ./analytics/clickhouse/init:/docker-entrypoint-initdb.d
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "analytics", "--password", "analytics", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  airflow-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  airflow:
+    image: apache/airflow:2.9.3-python3.11
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: >-
+        clickhouse-connect==0.7.20
+        psycopg2-binary==2.9.9
+        pydantic==2.8.2
+        great-expectations==1.0.5
+        prometheus-client==0.20.0
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./analytics/airflow/dags:/opt/airflow/dags
+      - ./analytics/airflow/logs:/opt/airflow/logs
+      - ./analytics/airflow/plugins:/opt/airflow/plugins
+      - ./analytics:/opt/analytics
+    command: >
+      bash -c "
+        airflow db migrate &&
+        airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
+        airflow webserver &
+        airflow scheduler
+      "
+
+  analytics-consumer:
+    build:
+      context: ./analytics/consumer
+    depends_on:
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_DATABASE: analytics
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: analytics
+      STREAMS: search-events,browse-events,order-events,inventory-events,user-events,vendor-events,review-events,recommendation-events
+      CONSUMER_GROUP: analytics-consumer
+      BATCH_SIZE: "1000"
+      FLUSH_INTERVAL_MS: "1000"
+      LOG_LEVEL: INFO
+      METRICS_PORT: "9108"
+    ports:
+      - "9108:9108"
+
+  prometheus:
+    image: prom/prometheus:v2.51.2
+    depends_on:
+      analytics-consumer:
+        condition: service_started
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./analytics/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./analytics/observability/grafana/provisioning:/etc/grafana/provisioning
+      - ./analytics/observability/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      prometheus:
+        condition: service_started
+
+volumes:
+  pg_data:
+  ch_data:
+  airflow_db:
+  grafana_data:
