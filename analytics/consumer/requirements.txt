@@ -1,0 +1,5 @@
+redis==5.0.7
+clickhouse-connect==0.7.20
+pydantic==2.8.2
+prometheus-client==0.20.0
+python-json-logger==2.0.7
