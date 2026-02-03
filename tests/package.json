@@ -1,0 +1,21 @@
+{
+  "name": "tests",
+  "version": "1.0.0",
+  "description": "Testing suite for User Profile and Preference Management System",
+  "scripts": {
+    "test:unit": "jest unit",
+    "test:integration": "jest integration",
+    "test:e2e": "jest e2e",
+    "test": "jest",
+    "coverage": "jest --coverage"
+  },
+  "dependencies": {
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.1",
+    "@types/jest": "^29.5.6",
+    "supertest": "^6.3.3",
+    "@types/supertest": "^2.0.16",
+    "axios": "^1.6.2",
+    "jest-environment-jsdom": "^29.7.0"
+  }
+}
