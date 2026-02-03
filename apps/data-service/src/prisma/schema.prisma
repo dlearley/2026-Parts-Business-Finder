@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  createdAt DateTime @default(now())
+  interactions UserInteraction[]
+  recommendations Recommendation[]
+  recommendationSessions RecommendationSession[]
+}
+
+model Part {
+  id String @id @default(cuid())
+  name String
+  category String
+  vehicleType String
+  make String?
+  model String?
+  price Float
+  createdAt DateTime @default(now())
+  interactions UserInteraction[]
+  recommendations Recommendation[]
+  affinityScores PartAffinityScore[]
+  affineScores PartAffinityScore[] @relation("affine")
+}
+
+model UserInteraction {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  interactionType String
+  partId String?
+  part Part? @relation(fields: [partId], references: [id])
+  searchQuery String?
+  duration Int?
+  metadata Json?
+  timestamp DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([partId])
+  @@index([timestamp])
+}
+
+model Recommendation {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  partId String
+  part Part @relation(fields: [partId], references: [id])
+  algorithmType String
+  confidence Float
+  score Float
+  reason String?
+  displayPosition Int?
+  clicked Boolean @default(false)
+  converted Boolean @default(false)
+  clickedAt DateTime?
+  convertedAt DateTime?
+  expiresAt DateTime?
+  metadata Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([confidence])
+}
+
+model RecommendationSession {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  sessionType String
+  recommendations Recommendation[]
+  conversionCount Int @default(0)
+  totalClicks Int @default(0)
+  startedAt DateTime @default(now())
+  endedAt DateTime?
+
+  @@index([userId])
+}
+
+model PartAffinityScore {
+  id String @id @default(cuid())
+  partId String
+  part Part @relation(fields: [partId], references: [id])
+  affinePartId String
+  affinePart Part @relation("affine", fields: [affinePartId], references: [id])
+  score Float
+  frequency Int
+  metadata Json?
+  updatedAt DateTime @updatedAt
+
+  @@unique([partId, affinePartId])
+  @@index([score])
+}
