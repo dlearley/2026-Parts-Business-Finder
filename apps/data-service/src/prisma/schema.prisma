@@ -1,0 +1,301 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Core User Models (from Phase 17.1)
+model User {
+  id                   String    @id @default(cuid())
+  email                String    @unique
+  name                 String?
+  passwordHash         String
+  role                 String    @default("customer")
+  emailVerified        Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  lastLoginAt          DateTime?
+
+  // Relations
+  profile                              UserProfile?
+  preferences                          UserPreferences?
+  vehicles                             VehicleInfo[]
+  interactions                         UserInteraction[]
+  recommendations                      Recommendation[]
+  segments                             UserSegmentMembership[]
+  personalizedContent                  PersonalizedContent[]
+  personalizedNavigation               PersonalizedNavigationStructure[]
+  metrics                              PersonalizationMetric[]
+
+  @@index([email])
+  @@index([role])
+  @@index([createdAt])
+}
+
+// Phase 17.1 - User Profile Models
+model UserProfile {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName            String?
+  lastName             String?
+  phone                String?
+  dateOfBirth          DateTime?
+  location             Json?     // { city, state, country, postalCode }
+  timezone             String?
+  language             String    @default("en")
+  avatarUrl            String?
+  bio                  String?
+  loyaltyTier          String    @default("standard") // standard, silver, gold, platinum
+  lifetimeSpend        Float     @default(0)
+  totalOrders          Int       @default(0)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([loyaltyTier])
+}
+
+model UserPreferences {
+  id                        String    @id @default(cuid())
+  userId                    String    @unique
+  user                      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailNotifications        Boolean   @default(true)
+  smsNotifications          Boolean   @default(false)
+  pushNotifications         Boolean   @default(true)
+  marketingEmails           Boolean   @default(true)
+  priceAlerts               Boolean   @default(true)
+  newsletterSubscribed      Boolean   @default(false)
+  currency                  String    @default("USD")
+  measurementUnit           String    @default("imperial") // imperial, metric
+  theme                     String    @default("auto") // light, dark, auto
+  searchHistory             Boolean   @default(true)
+  personalization           String    @default("full") // off, minimal, full
+  dataSharing               Boolean   @default(false)
+  favoriteCategories        String[]
+  priceRangePreference      Json?     // { min, max }
+  brandPreferences          String[]
+  shippingPreferences       Json?     // { speed, carrier }
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model VehicleInfo {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isPrimary            Boolean   @default(false)
+  make                 String
+  model                String
+  year                 Int
+  trim                 String?
+  vin                  String?
+  engineType           String?
+  transmission         String?
+  mileage              Int?
+  color                String?
+  purchaseDate         DateTime?
+  nickname             String?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([make, model, year])
+}
+
+// Phase 17.2 - Interaction & Recommendations
+model UserInteraction {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interactionType      String    // view, click, add_to_cart, purchase, search, wishlist
+  entityType           String    // part, category, brand, article
+  entityId             String
+  metadata             Json?     // additional context
+  sessionId            String?
+  deviceType           String?   // mobile, desktop, tablet
+  duration             Int?      // time spent in seconds
+  timestamp            DateTime  @default(now())
+
+  @@index([userId])
+  @@index([interactionType])
+  @@index([entityType, entityId])
+  @@index([timestamp])
+  @@index([sessionId])
+}
+
+model Recommendation {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recommendationType   String    // collaborative, content_based, trending, seasonal
+  itemType             String    // part, category, article
+  itemId               String
+  score                Float
+  reason               String?
+  metadata             Json?
+  viewed               Boolean   @default(false)
+  clicked              Boolean   @default(false)
+  converted            Boolean   @default(false)
+  expiresAt            DateTime
+  createdAt            DateTime  @default(now())
+
+  @@index([userId])
+  @@index([recommendationType])
+  @@index([expiresAt])
+  @@index([createdAt])
+}
+
+// Phase 17.3 - Content Personalization Models
+model UserSegment {
+  id                   String                    @id @default(cuid())
+  name                 String                    @unique
+  description          String?
+  segmentType          String                    // demographic, behavioral, engagement, intent, loyalty, seasonal, channel
+  rules                Json                      // segment membership rules
+  active               Boolean                   @default(true)
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  users                UserSegmentMembership[]
+
+  @@index([segmentType])
+  @@index([active])
+}
+
+model UserSegmentMembership {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  segmentId            String
+  segment              UserSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  score                Float?    // membership score/confidence 0-1
+  memberSince          DateTime  @default(now())
+  lastEvaluated        DateTime  @default(now())
+
+  @@unique([userId, segmentId])
+  @@index([userId])
+  @@index([segmentId])
+  @@index([lastEvaluated])
+}
+
+model ContentPersonalizationRule {
+  id                   String                    @id @default(cuid())
+  name                 String
+  description          String?
+  ruleType             String                    // content_swap, visibility, reorder, highlight, message, pricing
+  conditions           Json                      // conditional logic
+  actions              Json                      // what to do when conditions match
+  targetSegments       String[]                  // segment IDs this rule applies to
+  priority             Int                       @default(0) // higher = evaluated first
+  active               Boolean                   @default(true)
+  startDate            DateTime?
+  endDate              DateTime?
+  createdBy            String
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  testingVariants      ContentTestingVariant[]
+
+  @@index([active])
+  @@index([priority])
+  @@index([targetSegments])
+  @@index([startDate])
+  @@index([endDate])
+}
+
+model ContentTestingVariant {
+  id                   String                          @id @default(cuid())
+  ruleId               String
+  rule                 ContentPersonalizationRule      @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  variantName          String
+  variantContent       Json                            // the personalized content
+  description          String?
+  trafficAllocation    Float                           // percentage (0-100)
+  active               Boolean                         @default(true)
+  metrics              Json?                           // engagement, conversion metrics
+  createdAt            DateTime                        @default(now())
+  updatedAt            DateTime                        @updatedAt
+
+  @@index([ruleId])
+  @@index([active])
+}
+
+model PersonalizedContent {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentType          String    // homepage, search_results, product_detail, email, notifications, navigation
+  contextData          Json      // user context at time of personalization
+  personalizedLayout   Json      // the actual personalized content
+  appliedRules         String[]  // which rules were applied
+  appliedSegments      String[]  // which segments matched
+  expiresAt            DateTime
+  viewedAt             DateTime?
+  interactedAt         DateTime?
+  createdAt            DateTime  @default(now())
+
+  @@index([userId])
+  @@index([contentType])
+  @@index([expiresAt])
+  @@index([createdAt])
+}
+
+model PersonalizationMetric {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentType          String
+  segmentId            String?
+  ruleId               String?
+  variantId            String?
+  metric               String    // views, clicks, adds_to_cart, purchases, time_spent, ctr, conversion
+  value                Float
+  timestamp            DateTime  @default(now())
+
+  @@index([userId])
+  @@index([contentType])
+  @@index([timestamp])
+  @@index([metric])
+  @@index([segmentId])
+  @@index([ruleId])
+  @@index([variantId])
+}
+
+model ContentTheme {
+  id                   String    @id @default(cuid())
+  name                 String    @unique
+  description          String?
+  colorScheme          Json      // colors for different UI elements
+  typography           Json      // font families, sizes, weights
+  layout               Json      // layout preferences
+  imagery              Json      // image styles, filters
+  messaging            Json      // tone, language, messaging style
+  active               Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([active])
+}
+
+model PersonalizedNavigationStructure {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menuStructure        Json      // navigation hierarchy
+  hiddenItems          String[]  // menu items to hide
+  promotedItems        String[]  // items to promote to top
+  customLabels         Json      // custom menu labels per user
+  expiresAt            DateTime
+  createdAt            DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
