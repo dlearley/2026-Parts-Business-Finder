@@ -1,0 +1,15 @@
+name: DAST
+
+on:
+  deployment_status:
+
+jobs:
+  zap_scan:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment_status.environment == 'staging'
+    runs-on: ubuntu-latest
+    name: Scan the web application
+    steps:
+      - name: ZAP Scan
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: ${{ github.event.deployment_status.target_url }}

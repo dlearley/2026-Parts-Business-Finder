@@ -1,0 +1,7 @@
+{
+  "p50_latency_ms": 50,
+  "p95_latency_ms": 100,
+  "p99_latency_ms": 250,
+  "error_rate_percent": 0.1,
+  "throughput_rps": 1000
+}

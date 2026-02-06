@@ -1,0 +1,34 @@
+name: Deploy Production
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Blue-Green Deployment
+        run: |
+          echo "Initiating Blue-Green Deployment to Production..."
+          # Add blue-green deployment logic here
+      - name: Health Check
+        run: |
+          echo "Verifying deployment health..."
+          # Add health check logic
+      - name: Traffic Shift
+        run: |
+          echo "Shifting traffic to new version..."
+      - name: Post-deployment Smoke Tests
+        run: pnpm run test:smoke
+      - name: Slack Notification
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          fields: repo,message,commit,author,action,eventName,ref,workflow,job,took
+          text: 'Production deployment status: ${{ job.status }}'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
