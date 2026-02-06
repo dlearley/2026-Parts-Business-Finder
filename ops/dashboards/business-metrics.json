@@ -1,0 +1,20 @@
+{
+  "title": "Business Metrics",
+  "panels": [
+    {
+      "title": "Product Searches",
+      "type": "graph",
+      "targets": [{ "expr": "sum(rate(product_searches_total[5m])) by (category)" }]
+    },
+    {
+      "title": "Conversions",
+      "type": "graph",
+      "targets": [{ "expr": "sum(rate(conversions_total[5m])) by (type)" }]
+    },
+    {
+      "title": "Parts Listed",
+      "type": "gauge",
+      "targets": [{ "expr": "parts_listed_total" }]
+    }
+  ]
+}
