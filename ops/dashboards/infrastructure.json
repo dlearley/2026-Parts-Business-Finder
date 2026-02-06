@@ -1,0 +1,20 @@
+{
+  "title": "Infrastructure",
+  "panels": [
+    {
+      "title": "DB Connection Pool",
+      "type": "graph",
+      "targets": [{ "expr": "db_connection_pool_size" }]
+    },
+    {
+      "title": "Cache Memory Usage",
+      "type": "graph",
+      "targets": [{ "expr": "cache_memory_usage_bytes" }]
+    },
+    {
+      "title": "Node.js Heap Size",
+      "type": "graph",
+      "targets": [{ "expr": "nodejs_heap_size_total_bytes" }]
+    }
+  ]
+}

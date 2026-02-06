@@ -1,0 +1,7 @@
+node_modules
+dist
+.env
+*.log
+prometheus-data
+grafana-data
+.DS_Store
