@@ -1,0 +1,14 @@
+{
+  "actions": {
+    "enabled": true,
+    "allowed_actions": "selected",
+    "verified_creators": true
+  },
+  "secrets_management": {
+    "encryption": "enabled"
+  },
+  "cache_strategy": {
+    "npm": "pnpm-lock.yaml",
+    "docker": "buildkit"
+  }
+}
