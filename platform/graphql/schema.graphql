@@ -1,0 +1,711 @@
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+# Scalar types
+scalar DateTime
+scalar JSON
+scalar Money
+
+# Enums
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum SortDirection {
+  ASC
+  DESC
+}
+
+enum WebhookStatus {
+  ACTIVE
+  INACTIVE
+  FAILING
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+# Interface types
+interface Node {
+  id: ID!
+}
+
+# Part types
+type Part implements Node {
+  id: ID!
+  sku: String!
+  name: String!
+  description: String
+  category: Category
+  supplier: Supplier
+  price: Price!
+  inventory: Inventory!
+  compatibility: [Compatibility!]!
+  documents: [Document!]!
+  attributes: [Attribute!]!
+  tags: [String!]!
+  isActive: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  createdBy: User
+  organization: Organization!
+}
+
+type Price {
+  amount: Float!
+  currency: String!
+  lastUpdated: DateTime!
+  history(limit: Int): [PriceHistory!]!
+}
+
+type PriceHistory {
+  amount: Float!
+  currency: String!
+  effectiveDate: DateTime!
+  changedBy: User
+}
+
+type Inventory {
+  part: Part!
+  quantity: Int!
+  reserved: Int!
+  available: Int!
+  location: String
+  reorderPoint: Int
+  reorderQuantity: Int
+  lastCounted: DateTime
+  updatedAt: DateTime!
+}
+
+type Compatibility {
+  id: ID!
+  part: Part!
+  make: String!
+  model: String!
+  yearStart: Int
+  yearEnd: Int
+  engineType: String
+  notes: String
+}
+
+type Document {
+  id: ID!
+  name: String!
+  type: String!
+  url: String!
+  size: Int
+  uploadedAt: DateTime!
+  uploadedBy: User
+}
+
+type Attribute {
+  name: String!
+  value: String!
+  unit: String
+}
+
+# Category types
+type Category implements Node {
+  id: ID!
+  name: String!
+  slug: String!
+  description: String
+  parent: Category
+  children: [Category!]!
+  partsCount: Int!
+  imageUrl: String
+}
+
+# Supplier types
+type Supplier implements Node {
+  id: ID!
+  name: String!
+  code: String!
+  contact: ContactInfo
+  address: Address
+  partsCount: Int!
+  isActive: Boolean!
+}
+
+type ContactInfo {
+  email: String
+  phone: String
+  website: String
+  representative: String
+}
+
+# Order types
+type Order implements Node {
+  id: ID!
+  orderNumber: String!
+  customer: Customer!
+  items: [OrderItem!]!
+  status: OrderStatus!
+  statusHistory: [OrderStatusChange!]!
+  total: Money!
+  subtotal: Money!
+  tax: Money!
+  shipping: Money!
+  discount: Money!
+  shippingAddress: Address!
+  billingAddress: Address
+  notes: String
+  events: [OrderEvent!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  createdBy: User
+  organization: Organization!
+}
+
+type OrderItem {
+  id: ID!
+  part: Part!
+  quantity: Int!
+  unitPrice: Money!
+  totalPrice: Money!
+  discount: Money
+  notes: String
+}
+
+type OrderStatusChange {
+  status: OrderStatus!
+  previousStatus: OrderStatus
+  changedAt: DateTime!
+  changedBy: User
+  reason: String
+}
+
+type OrderEvent {
+  id: ID!
+  type: String!
+  data: JSON
+  createdAt: DateTime!
+  createdBy: User
+}
+
+# Customer types
+type Customer implements Node {
+  id: ID!
+  name: String!
+  email: String!
+  phone: String
+  address: Address
+  ordersCount: Int!
+  totalSpent: Money!
+  createdAt: DateTime!
+}
+
+# Address type
+type Address {
+  street: String!
+  city: String!
+  state: String!
+  postalCode: String!
+  country: String!
+}
+
+# User type
+type User implements Node {
+  id: ID!
+  email: String!
+  firstName: String!
+  lastName: String!
+  fullName: String!
+  role: String!
+  organization: Organization!
+  isActive: Boolean!
+  lastLoginAt: DateTime
+  createdAt: DateTime!
+}
+
+# Organization type
+type Organization implements Node {
+  id: ID!
+  name: String!
+  slug: String!
+  settings: JSON
+  users: [User!]!
+  partsCount: Int!
+  ordersCount: Int!
+  createdAt: DateTime!
+}
+
+# Webhook types
+type Webhook implements Node {
+  id: ID!
+  url: String!
+  eventTypes: [String!]!
+  status: WebhookStatus!
+  description: String
+  metadata: JSON
+  successRate: Float
+  totalDeliveries: Int!
+  lastDeliveredAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  deliveries(limit: Int, offset: Int): WebhookDeliveryConnection!
+}
+
+type WebhookDelivery {
+  id: ID!
+  eventId: String!
+  eventType: String!
+  status: DeliveryStatus!
+  attempt: Int!
+  responseStatus: Int
+  responseTime: Int
+  error: String
+  createdAt: DateTime!
+  completedAt: DateTime
+}
+
+type WebhookDeliveryConnection {
+  edges: [WebhookDeliveryEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type WebhookDeliveryEdge {
+  node: WebhookDelivery!
+  cursor: String!
+}
+
+# Analytics types
+type InventorySummary {
+  totalParts: Int!
+  lowStockParts: Int!
+  outOfStockParts: Int!
+  totalValue: Money!
+  categories: [CategoryInventory!]!
+}
+
+type CategoryInventory {
+  category: Category!
+  partCount: Int!
+  totalValue: Money!
+}
+
+type SalesReport {
+  period: DateRange!
+  totalRevenue: Money!
+  totalOrders: Int!
+  averageOrderValue: Money!
+  topSellingParts: [PartSales!]!
+  salesByDay: [DailySales!]!
+}
+
+type PartSales {
+  part: Part!
+  quantitySold: Int!
+  revenue: Money!
+}
+
+type DailySales {
+  date: DateTime!
+  revenue: Money!
+  orders: Int!
+}
+
+# Search types
+type SearchResult {
+  parts: PartConnection!
+  categories: [Category!]!
+  suppliers: [Supplier!]!
+  totalCount: Int!
+  query: String!
+  filters: SearchFilters
+}
+
+# Connection types (Relay-style pagination)
+type PartConnection {
+  edges: [PartEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type PartEdge {
+  node: Part!
+  cursor: String!
+}
+
+type OrderConnection {
+  edges: [OrderEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type OrderEdge {
+  node: Order!
+  cursor: String!
+}
+
+type CustomerConnection {
+  edges: [CustomerEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type CustomerEdge {
+  node: Customer!
+  cursor: String!
+}
+
+type WebhookConnection {
+  edges: [WebhookEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type WebhookEdge {
+  node: Webhook!
+  cursor: String!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+# Input types
+input PartFilter {
+  categoryId: ID
+  supplierId: ID
+  inStock: Boolean
+  minPrice: Float
+  maxPrice: Float
+  isActive: Boolean
+  attributes: [AttributeFilter!]
+  tags: [String!]
+  search: String
+}
+
+input AttributeFilter {
+  name: String!
+  value: String
+}
+
+input PartSort {
+  field: PartSortField!
+  direction: SortDirection!
+}
+
+enum PartSortField {
+  NAME
+  SKU
+  PRICE
+  CREATED_AT
+  UPDATED_AT
+  INVENTORY
+}
+
+input OrderFilter {
+  status: OrderStatus
+  customerId: ID
+  fromDate: DateTime
+  toDate: DateTime
+  minAmount: Float
+  maxAmount: Float
+}
+
+input OrderSort {
+  field: OrderSortField!
+  direction: SortDirection!
+}
+
+enum OrderSortField {
+  ORDER_NUMBER
+  CREATED_AT
+  UPDATED_AT
+  TOTAL
+  STATUS
+}
+
+input CustomerFilter {
+  search: String
+  fromDate: DateTime
+  toDate: DateTime
+}
+
+input PaginationInput {
+  first: Int
+  after: String
+  last: Int
+  before: String
+}
+
+input DateRange {
+  start: DateTime!
+  end: DateTime!
+}
+
+input SearchFilters {
+  categoryId: ID
+  supplierId: ID
+  minPrice: Float
+  maxPrice: Float
+  inStock: Boolean
+  attributes: [AttributeFilter!]
+}
+
+input CreatePartInput {
+  sku: String!
+  name: String!
+  description: String
+  categoryId: ID
+  supplierId: ID
+  price: Float!
+  currency: String
+  initialQuantity: Int
+  attributes: [AttributeInput!]
+  tags: [String!]
+}
+
+input UpdatePartInput {
+  sku: String
+  name: String
+  description: String
+  categoryId: ID
+  supplierId: ID
+  price: Float
+  currency: String
+  attributes: [AttributeInput!]
+  tags: [String!]
+  isActive: Boolean
+}
+
+input AttributeInput {
+  name: String!
+  value: String!
+  unit: String
+}
+
+input CreateOrderInput {
+  customerId: ID!
+  items: [OrderItemInput!]!
+  shippingAddress: AddressInput!
+  billingAddress: AddressInput
+  notes: String
+}
+
+input OrderItemInput {
+  partId: ID!
+  quantity: Int!
+  unitPrice: Float
+  discount: Float
+  notes: String
+}
+
+input AddressInput {
+  street: String!
+  city: String!
+  state: String!
+  postalCode: String!
+  country: String!
+}
+
+input AdjustInventoryInput {
+  partId: ID!
+  quantity: Int!
+  reason: String!
+}
+
+input CreateWebhookInput {
+  url: String!
+  eventTypes: [String!]!
+  description: String
+  metadata: JSON
+}
+
+input UpdateWebhookInput {
+  url: String
+  eventTypes: [String!]
+  description: String
+  metadata: JSON
+  isActive: Boolean
+}
+
+# Query type
+type Query {
+  # Node fetch (Relay-style)
+  node(id: ID!): Node
+  nodes(ids: [ID!]!): [Node]!
+
+  # Part queries
+  part(id: ID!): Part
+  parts(
+    filter: PartFilter
+    sort: PartSort
+    pagination: PaginationInput
+  ): PartConnection!
+  partBySku(sku: String!, organizationId: ID): Part
+  partsByIds(ids: [ID!]!): [Part]!
+
+  # Category queries
+  category(id: ID!): Category
+  categories(parentId: ID): [Category!]!
+  categoryBySlug(slug: String!): Category
+
+  # Supplier queries
+  supplier(id: ID!): Supplier
+  suppliers(search: String, pagination: PaginationInput): SupplierConnection!
+
+  # Order queries
+  order(id: ID!): Order
+  orderByNumber(orderNumber: String!): Order
+  orders(
+    filter: OrderFilter
+    sort: OrderSort
+    pagination: PaginationInput
+  ): OrderConnection!
+
+  # Customer queries
+  customer(id: ID!): Customer
+  customers(
+    filter: CustomerFilter
+    pagination: PaginationInput
+  ): CustomerConnection!
+
+  # Analytics
+  inventorySummary: InventorySummary!
+  salesReport(period: DateRange!): SalesReport!
+  lowStockParts(limit: Int): [Part!]!
+
+  # Search
+  searchParts(query: String!, filters: SearchFilters, pagination: PaginationInput): SearchResult!
+
+  # Webhook queries
+  webhook(id: ID!): Webhook
+  webhooks(
+    status: WebhookStatus
+    pagination: PaginationInput
+  ): WebhookConnection!
+
+  # User & Organization
+  me: User!
+  organization(id: ID!): Organization
+}
+
+# Mutation type
+type Mutation {
+  # Part mutations
+  createPart(input: CreatePartInput!): Part!
+  updatePart(id: ID!, input: UpdatePartInput!): Part!
+  deletePart(id: ID!): DeleteResult!
+  bulkUpdateParts(ids: [ID!]!, input: UpdatePartInput!): [Part!]!
+
+  # Inventory mutations
+  adjustInventory(input: AdjustInventoryInput!): Inventory!
+  bulkAdjustInventory(inputs: [AdjustInventoryInput!]!): [Inventory!]!
+
+  # Order mutations
+  createOrder(input: CreateOrderInput!): Order!
+  updateOrderStatus(id: ID!, status: OrderStatus!, reason: String): Order!
+  cancelOrder(id: ID!, reason: String!): Order!
+  addOrderNote(id: ID!, note: String!): Order!
+
+  # Customer mutations
+  createCustomer(input: CreateCustomerInput!): Customer!
+  updateCustomer(id: ID!, input: UpdateCustomerInput!): Customer!
+
+  # Webhook mutations
+  createWebhook(input: CreateWebhookInput!): Webhook!
+  updateWebhook(id: ID!, input: UpdateWebhookInput!): Webhook!
+  deleteWebhook(id: ID!): DeleteResult!
+  testWebhook(id: ID!, eventType: String): WebhookTestResult!
+  regenerateWebhookSecret(id: ID!): WebhookSecretResult!
+}
+
+input CreateCustomerInput {
+  name: String!
+  email: String!
+  phone: String
+  address: AddressInput
+}
+
+input UpdateCustomerInput {
+  name: String
+  email: String
+  phone: String
+  address: AddressInput
+}
+
+type DeleteResult {
+  success: Boolean!
+  id: ID!
+  message: String
+}
+
+type WebhookTestResult {
+  success: Boolean!
+  responseStatus: Int
+  responseTime: Int
+  error: String
+}
+
+type WebhookSecretResult {
+  id: ID!
+  secret: String!
+  message: String!
+}
+
+type SupplierConnection {
+  edges: [SupplierEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type SupplierEdge {
+  node: Supplier!
+  cursor: String!
+}
+
+# Subscription type
+type Subscription {
+  # Part subscriptions
+  partUpdated(partId: ID): Part!
+  partCreated: Part!
+  partDeleted: Part!
+
+  # Inventory subscriptions
+  inventoryChanged(partId: ID): Inventory!
+  lowStockAlert: Inventory!
+
+  # Price subscriptions
+  priceChanged(partId: ID): Price!
+
+  # Order subscriptions
+  orderCreated: Order!
+  orderUpdated(orderId: ID): Order!
+  orderStatusChanged(orderId: ID): OrderStatusChange!
+
+  # Webhook subscriptions
+  webhookDelivered(webhookId: ID): WebhookDelivery!
+
+  # Organization-level subscriptions
+  organizationUpdated: Organization!
+}
+
+# Directive definitions
+directive @auth(requires: Role = ADMIN) on FIELD_DEFINITION
+directive @rateLimit(max: Int, window: String) on FIELD_DEFINITION
+directive @deprecated(reason: String) on FIELD_DEFINITION | ENUM_VALUE
+
+enum Role {
+  ADMIN
+  USER
+  READONLY
+}
